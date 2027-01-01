@@ -72,6 +72,11 @@ class LeanControl:
         return self.body_control is None or self.calibration >= CALIBRATION_DURATION
 
     @property
+    def started(self) -> bool:
+        """The player has been seen at least once"""
+        return self.body_control is None or self.calibration > 0
+
+    @property
     def player_visible(self) -> bool:
         return self.body_control is None or self.missing < LOST_PLAYER_DELAY
 

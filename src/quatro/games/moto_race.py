@@ -28,6 +28,12 @@ from quatro.games.moto_track import (
     Race,
 )
 from quatro.graphics.animation import road_sprites
+from quatro.graphics.countdown import (
+    COUNTDOWN_SOUNDS,
+    Countdown,
+    create_traffic_light,
+    draw_loading,
+)
 from quatro.graphics.depth_sprite import DepthSprite, fog_amount
 from quatro.graphics.hud import (
     draw_banner,
@@ -484,10 +490,11 @@ def launch_moto_race(
     screen = init_screen(resolution)
     toggle_audio(audio)
     screen.fill((54, 146, 230))
-    draw_banner(screen, "3, 2, 1...", round(110 * screen.get_height() / 1280))
-    pygame.display.flip()  # Preparing the images and the camera takes a few seconds
+    countdown = Countdown(screen, create_traffic_light(screen))
+    draw_loading(screen, countdown.lights)
     view = RoadView(screen)
     preload_sounds("beep", "win", "rock_hits_lion", "booing", "shimmer_win")
+    preload_sounds(*COUNTDOWN_SOUNDS)
     race = Race()
     body_control = (
         create_camera_controller(track_marker=True) if WEBCAM in controller else None
@@ -509,9 +516,11 @@ def launch_moto_race(
         ):
             pause = not pause
             pause_all_sounds(pause)
-        racing = control.ready and control.player_visible and not pause
         if not pause:
             control.update(dt, keys if KEYBOARD in controller else None)
+            playing = control.started and control.player_visible
+            countdown.update(dt, playing, control.ready)
+            racing = playing and not countdown.running
             new_message = handle_events(
                 race.update(dt, control.steering, racing), race, view
             )
@@ -541,10 +550,10 @@ def launch_moto_race(
             if end_time > END_DURATION:
                 running = False
                 context[WIN] = race.finished
+        elif countdown.visible:
+            countdown.draw("TIENS LE\nGUIDON !" if playing else "OÙ ES-TU ?")
         elif not control.player_visible:
             draw_banner(screen, "OÙ ES-TU ?", size)
-        elif not control.ready:
-            draw_banner(screen, "TIENS LE\nGUIDON !", size)
         elif message_time > 0:
             message_time -= dt
             draw_banner(screen, message, size)
