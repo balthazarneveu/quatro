@@ -2,6 +2,7 @@ from quatro.control.properties import KEYBOARD, WEBCAM
 from quatro.games.boat_rescue import launch_boat_rescue
 from quatro.games.fruit_ninja import launch_fruit_ninja
 from quatro.games.moto_race import launch_moto_race
+from quatro.games.pose_train import launch_pose_train
 from quatro.games.running_bunny import launch_running_bunny
 from quatro.games.thirsty_lion import launch_thirsty_lion
 from quatro.system.quit import QUIT
@@ -15,6 +16,7 @@ GAMES_LIST = {
     "boat": launch_boat_rescue,
     "moto": launch_moto_race,
     "fruit": launch_fruit_ninja,
+    "train": launch_pose_train,
 }
 GAMES_NAMES = list(GAMES_LIST.keys())
 

@@ -16,6 +16,8 @@ Move in front of the camera (Raspberry Pi AI camera or webcam), or use the arrow
   Overtake the cars and reach the checkpoints in time.
 - 🍉 `python script/launch_single_game.py -g fruit`: slice the fruits with both hands to fill the glass with juice,
   and avoid the bombs. A friend can join at any time: stand next to each other and raise a hand. Without a camera: drag the mouse, or use a touch screen.
+- 🚂 `python script/launch_single_game.py -g train`: copy the pose drawn on each gate with the arms to let the little train
+  go through. Without a camera: hold the space bar.
 
 # Setup
 

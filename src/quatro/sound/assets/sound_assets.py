@@ -50,6 +50,9 @@ SOUNDS = {
     "explosion": {
         PATH: ASSET_FOLDER / "sounds" / "explosion.wav",
     },
+    "whistle": {
+        PATH: ASSET_FOLDER / "sounds" / "whistle.wav",
+    },
 }
 
 if __name__ == "__main__":

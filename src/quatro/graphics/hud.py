@@ -13,6 +13,20 @@ def get_font(size: int) -> pygame.font.Font:
     return pygame.font.SysFont(None, size)
 
 
+@lru_cache(maxsize=400)
+def render_text(text: str, size: int, color) -> pygame.Surface:
+    """Outlined text"""
+    font = get_font(size)
+    border = max(2, size // 22)
+    shadow = font.render(text, True, (40, 30, 60))
+    width, height = shadow.get_size()
+    image = pygame.Surface((width + 2 * border, height + 3 * border), pygame.SRCALPHA)
+    for dx, dy in ((0, 1), (2, 1), (1, 0), (1, 3), (0, 0), (2, 0), (0, 2), (2, 2)):
+        image.blit(shadow, (dx * border, dy * border))
+    image.blit(font.render(text, True, color), (border, border))
+    return image
+
+
 def draw_text(screen: pygame.Surface, text: str) -> None:
     """Draw text at the center of the screen."""
     txt = get_font(72).render(text, True, WHITE)

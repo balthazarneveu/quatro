@@ -6,7 +6,6 @@ A second player can join at any time, by raising a hand next to the first one.
 import math
 import random
 from collections import deque
-from functools import lru_cache
 from typing import List, Optional, Sequence, Tuple
 
 import pygame
@@ -34,7 +33,7 @@ from quatro.games.fruit_world import (
 )
 from quatro.graphics.animation import fruit_sprites
 from quatro.graphics.animation.fruit_sprites import GLASS_INSIDE, GLASS_SIZE, JUICE
-from quatro.graphics.hud import draw_banner, draw_victory, get_font
+from quatro.graphics.hud import draw_banner, draw_victory, get_font, render_text
 from quatro.graphics.particles import Particles
 from quatro.sound.sound import (
     pause_all_sounds,
@@ -69,20 +68,6 @@ CONFETTI = [(255, 90, 90), (255, 210, 80), (110, 220, 140), (120, 180, 255)]
 SMOKE = [(70, 70, 84), (130, 130, 144), (255, 150, 60)]
 WHITE = (255, 255, 255)
 DARK = (40, 30, 60)
-
-
-@lru_cache(maxsize=400)
-def render_text(text: str, size: int, color) -> pygame.Surface:
-    """Outlined text"""
-    font = get_font(size)
-    border = max(2, size // 22)
-    shadow = font.render(text, True, DARK)
-    width, height = shadow.get_size()
-    image = pygame.Surface((width + 2 * border, height + 3 * border), pygame.SRCALPHA)
-    for dx, dy in ((0, 1), (2, 1), (1, 0), (1, 3), (0, 0), (2, 0), (0, 2), (2, 2)):
-        image.blit(shadow, (dx * border, dy * border))
-    image.blit(font.render(text, True, color), (border, border))
-    return image
 
 
 class RotatingSprite:
