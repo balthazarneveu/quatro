@@ -32,6 +32,12 @@ from quatro.graphics.animation.train_sprites import (
     get_arm_points,
 )
 from quatro.graphics.depth_sprite import DepthSprite, fog_amount
+from quatro.graphics.countdown import (
+    COUNTDOWN_SOUNDS,
+    Countdown,
+    create_railway_signal,
+    draw_loading,
+)
 from quatro.graphics.hud import draw_banner, draw_victory, get_font, render_text
 from quatro.graphics.particles import Particles
 from quatro.sound.sound import (
@@ -466,15 +472,15 @@ def launch_pose_train(
     screen = init_screen(resolution)
     toggle_audio(audio)
     screen.fill((92, 170, 220))
-    draw_banner(screen, "3, 2, 1...", round(110 * screen.get_height() / 1280))
-    pygame.display.flip()  # Preparing the images and the camera takes a few seconds
+    lights = create_railway_signal(screen)
+    countdown = Countdown(screen, lights, go_sound="whistle")
+    draw_loading(screen, lights)
     world = TrainWorld()
     view = TrainView(screen, world)
-    preload_sounds("whistle", "win", "combo", "shimmer_win")
+    preload_sounds("whistle", "win", "combo", "shimmer_win", *COUNTDOWN_SOUNDS)
     body_control = create_camera_controller() if WEBCAM in controller else None
     control = PoseControl(body_control)
     play_sound("chill_music", loop=-1)
-    play_sound("whistle")
     key_debouncer = KeyDebouncer(cooldown_ms=200)
     clock = pygame.time.Clock()
     dt = 0.0
@@ -495,6 +501,8 @@ def launch_pose_train(
             cheat = bool(KEYBOARD in controller and keys[pygame.K_SPACE])
             gate = world.gate
             playing = control.player_visible or cheat
+            countdown.update(dt, playing)
+            playing = playing and not countdown.running
             for event in world.update(dt, control.pose, playing, cheat):
                 if event in (OPEN, HELPED):
                     view.celebrate(gate)
@@ -529,6 +537,8 @@ def launch_pose_train(
             if end_time > END_DURATION:
                 running = False
                 context[WIN] = True
+        elif countdown.visible:
+            countdown.draw(hint or "")
         elif hint:
             view.draw_hint(hint)
         elif message_time > 0:

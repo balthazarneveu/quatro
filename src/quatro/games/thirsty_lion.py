@@ -32,6 +32,13 @@ from quatro.games.common import (
 from quatro.graphics.animation.lion import Lion
 from quatro.graphics.animation.smash_effect import SmashEffect
 from quatro.graphics.background import draw_background_from_asset
+from quatro.graphics.canvas import Canvas
+from quatro.graphics.countdown import (
+    COUNTDOWN_SOUNDS,
+    Countdown,
+    create_picture_lights,
+    draw_loading,
+)
 from quatro.graphics.hud import draw_banner, draw_gauge, draw_text
 from quatro.sound.sound import (
     pause_all_sounds,
@@ -49,6 +56,7 @@ TRACK_WIDTH = 1.3 * WORLD_SCALE
 Z_SOURCE = 7.5 * WORLD_SCALE
 ROCK_SIZE = 0.7 * WORLD_SCALE
 GROUND_LEVEL = 0.0
+QUIET_START = 80.0  # Obstacles are further away at the beginning
 SIDE_LIMIT = TRACK_WIDTH
 HIT_FALL_SPEED = 20.0  # Base fall speed after being hit
 DODGER_BLUE = (30, 144, 255)
@@ -219,6 +227,9 @@ def create_moving_elements(camera: Camera, difficulty: int) -> List[MovingElemen
                 **common,
             )
         )
+    for track in elements:
+        for obstacle in track.elements:
+            obstacle.z += QUIET_START
     return elements
 
 
@@ -269,6 +280,19 @@ def update_fall(player: Lion, smash_effect: SmashEffect, dt: float) -> None:
         player.set_action("idle")
 
 
+def create_drop() -> pygame.Surface:
+    """Big drop of water, for the countdown"""
+    canvas = Canvas(150, 190, border=6)
+    points = [(0, -84)]
+    for angle in range(-35, 216, 10):
+        x, y = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+        points.append((54 * x, 26 + 54 * y))
+    canvas.polygon(points, (74, 158, 255))
+    canvas.ellipse(6, 34, 78, 74, (116, 190, 255), outlined=False)
+    canvas.ellipse(-20, 12, 18, 32, (235, 246, 255), 25, outlined=False)
+    return canvas.get()
+
+
 def launch_thirsty_lion(
     resolution: Optional[Tuple[int, int]] = None,
     debug: bool = False,
@@ -282,7 +306,10 @@ def launch_thirsty_lion(
     context = {WIN: False, SCORE: 0}
     screen = init_screen(resolution)
     toggle_audio(audio)
-    preload_sounds("rainfall", "rock_hits_lion", "roars")
+    draw_background_from_asset(screen, "jungle_volcano")
+    countdown = Countdown(screen, create_picture_lights(screen, [create_drop()] * 3))
+    draw_loading(screen, countdown.lights)
+    preload_sounds("rainfall", "rock_hits_lion", "roars", *COUNTDOWN_SOUNDS)
     key_debouncer = KeyDebouncer(cooldown_ms=200)
     camera = create_camera(screen)
     smash_effect = SmashEffect(*screen.get_size())
@@ -305,10 +332,13 @@ def launch_thirsty_lion(
 
         # Draw and move the world
         draw_background_from_asset(screen, "jungle_volcano")
+        if not pause:
+            countdown.update(dt)
+        waiting = countdown.running
         for track in moving_elements:
-            track.move(dt=dt)
+            track.move(dt=0 if waiting else dt)
             track.draw(screen)
-        if player.can_collide and not pause:
+        if player.can_collide and not pause and not waiting:
             score = handle_collisions(
                 player,
                 rain_manager.raindrops,
@@ -357,6 +387,8 @@ def launch_thirsty_lion(
             smash_effect.update(dt)
         rain_manager.draw(screen)
         smash_effect.draw(screen)
+        if not pause and not winning:
+            countdown.draw()
 
         if performance_tracker:
             performance_tracker.track_performance()

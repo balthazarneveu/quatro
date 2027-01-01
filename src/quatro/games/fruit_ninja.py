@@ -33,6 +33,13 @@ from quatro.games.fruit_world import (
 )
 from quatro.graphics.animation import fruit_sprites
 from quatro.graphics.animation.fruit_sprites import GLASS_INSIDE, GLASS_SIZE, JUICE
+from quatro.graphics.countdown import (
+    COUNTDOWN_SOUNDS,
+    Countdown,
+    Lights,
+    create_picture_lights,
+    draw_loading,
+)
 from quatro.graphics.hud import draw_banner, draw_victory, get_font, render_text
 from quatro.graphics.particles import Particles
 from quatro.sound.sound import (
@@ -62,6 +69,7 @@ HEADBANDS = ((226, 60, 64), (60, 176, 96))  # One color for each player
 NUM_STRIPS = 32
 DRYING = 18  # Opacity of the clean wall over the stains, twice per second
 MESSAGE_DURATION = 1.6
+COUNTDOWN_FRUITS = ("strawberry", "orange", "kiwi")
 END_DURATION = 8.0
 STAR_TIMES = (32.0, 16.0)  # More time left than this for 3 stars, 2 stars
 CONFETTI = [(255, 90, 90), (255, 210, 80), (110, 220, 140), (120, 180, 255)]
@@ -533,6 +541,20 @@ def choose_hint(world: FruitWorld, control: HandsControl) -> Optional[str]:
     return None
 
 
+def create_fruit_lights(screen: pygame.Surface) -> Lights:
+    """Fruits sliced one after the other"""
+    sliced = []
+    for kind in COUNTDOWN_FRUITS:
+        top, bottom = fruit_sprites.create_halves(kind)
+        width, height = top.get_size()
+        image = pygame.Surface((width, 2 * height), pygame.SRCALPHA)
+        image.blit(bottom, (16, height // 2 + 34))
+        image.blit(top, (-16, height // 2 - 34))
+        sliced.append(pygame.transform.rotozoom(image, 20, 1.0))
+    fruits = [fruit_sprites.create_fruit(kind) for kind in COUNTDOWN_FRUITS]
+    return create_picture_lights(screen, fruits, sliced)
+
+
 def launch_fruit_ninja(
     resolution: Optional[Tuple[int, int]] = None,
     debug: bool = False,
@@ -546,11 +568,11 @@ def launch_fruit_ninja(
     screen = init_screen(resolution)
     toggle_audio(audio)
     screen.fill((128, 82, 58))
-    draw_banner(screen, "3, 2, 1...", round(110 * screen.get_height() / HEIGHT))
-    pygame.display.flip()  # Preparing the images and the camera takes a few seconds
+    countdown = Countdown(screen, create_fruit_lights(screen))
+    draw_loading(screen, countdown.lights)
     view = FruitView(screen)
     preload_sounds("slice_0", "slice_1", "slice_2", "combo", "explosion")
-    preload_sounds("win", "shimmer_win")
+    preload_sounds("win", "shimmer_win", *COUNTDOWN_SOUNDS)
     world = FruitWorld(screen.get_width() / view.zoom)
     body_control = create_camera_controller() if WEBCAM in controller else None
     control = HandsControl((world.width, HEIGHT), body_control)
@@ -580,6 +602,9 @@ def launch_fruit_ninja(
                 play_sound("combo")
             world.set_num_players(len(control.players))
             playing = control.player_visible and control.hands_visible
+            # Starts once the watermelon is sliced
+            countdown.update(dt, playing and world.started)
+            playing = playing and not countdown.running
             for event in world.update(dt, control.segments, playing):
                 view.handle(event)
                 new_message = play_event(event)
@@ -606,6 +631,8 @@ def launch_fruit_ninja(
             if end_time > END_DURATION:
                 running = False
                 context[WIN] = world.won
+        elif world.started and countdown.visible:
+            countdown.draw(hint or message)
         elif hint:
             view.draw_message(hint)
             if control.player_visible and len(control.players) == 1:

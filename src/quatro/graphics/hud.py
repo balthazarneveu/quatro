@@ -54,10 +54,15 @@ def draw_gauge(
         screen.blit(txt, (x + width // 2 - 10, y + 2))
 
 
-def draw_banner(screen: pygame.Surface, text: str, size: int = 110) -> None:
-    """Big outlined text in the upper part of the screen, one line after the other."""
+def draw_banner(
+    screen: pygame.Surface, text: str, size: int = 110, top: float = 0.25
+) -> None:
+    """Big outlined text, one line after the other.
+
+    The center of the first line is at `top`, relative to the height of the screen.
+    """
     font = get_font(size)
-    y = screen.get_height() // 4
+    y = int(screen.get_height() * top)
     for line in text.split("\n"):
         outline = font.render(line, True, (40, 30, 60))
         rect = outline.get_rect(center=(screen.get_width() // 2, y))

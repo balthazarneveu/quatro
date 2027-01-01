@@ -1,4 +1,4 @@
-"""Synthesize the sound effects of the fruit slicing game and of the little train."""
+"""Synthesize the sound effects: countdown, fruit slicing game, little train."""
 
 import wave
 from pathlib import Path
@@ -77,9 +77,21 @@ def create_whistle():
     return signal * envelope
 
 
+def create_bell(duration, notes, decay):
+    """Soft xylophone"""
+    t = times(duration)
+    signal = np.zeros_like(t)
+    for note in notes:
+        signal += np.sin(2 * np.pi * note * t) * np.exp(-t * decay)
+        signal += 0.25 * np.sin(8 * np.pi * note * t) * np.exp(-t * decay * 4)
+    return signal * np.minimum(t / 0.004, 1)
+
+
 if __name__ == "__main__":
     for index, pitch in enumerate((0.85, 1.0, 1.2)):
         save(f"slice_{index}", create_slice(pitch), 0.7)
     save("combo", create_combo(), 0.45)
     save("explosion", create_explosion(), 0.7)
     save("whistle", create_whistle(), 0.4)
+    save("count", create_bell(0.4, (523,), 9), 0.5)
+    save("count_go", create_bell(1.0, (1047, 1319, 1568), 4), 0.5)

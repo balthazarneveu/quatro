@@ -26,6 +26,12 @@ from quatro.games.rescue_world import (
 )
 from quatro.graphics.animation import sea_sprites
 from quatro.graphics.canvas import vertical_gradient
+from quatro.graphics.countdown import (
+    COUNTDOWN_SOUNDS,
+    Countdown,
+    create_picture_lights,
+    draw_loading,
+)
 from quatro.graphics.depth_sprite import DepthSprite
 from quatro.graphics.hud import (
     draw_banner,
@@ -50,6 +56,7 @@ from quatro.system.window import init_screen
 BOAT_Z = 62.0  # Distance between the camera and the boat
 CAMERA_HEIGHT, CAMERA_PITCH = 42.0, -18.0
 BOAT_WIDTH = 21.0
+BUOY_COLORS = [(236, 74, 74), (255, 170, 50), (70, 200, 110)]
 WIN_DURATION = 8.0
 STAR_TIMES = (100.0, 160.0)  # Less than this for 3 stars, 2 stars
 
@@ -363,9 +370,11 @@ def launch_boat_rescue(
     view = SeaView(screen)
     screen.blit(view.sky, (0, 0))
     screen.blit(view.sea, (0, view.horizon))
-    draw_banner(screen, "3, 2, 1...", round(110 * view.zoom))
-    pygame.display.flip()  # The camera needs a few seconds
+    buoys = [sea_sprites.create_buoy(color) for color in BUOY_COLORS]
+    countdown = Countdown(screen, create_picture_lights(screen, buoys))
+    draw_loading(screen, countdown.lights)
     preload_sounds("beep", "win", "booing", "bounce", "shimmer_win")
+    preload_sounds(*COUNTDOWN_SOUNDS)
     world = World(num_sharks=2 + game_config.get(DIFFICULTY, EASY))
     body_control = (
         create_camera_controller(track_marker=True) if WEBCAM in controller else None
@@ -390,7 +399,9 @@ def launch_boat_rescue(
         if not pause:
             control.update(dt, keys if KEYBOARD in controller else None)
             steering = 0.0 if world.finished else control.steering
-            sailing = control.ready and control.player_visible and not world.finished
+            playing = control.started and control.player_visible
+            countdown.update(dt, playing, control.ready)
+            sailing = playing and not countdown.running and not world.finished
             handle_events(world.update(dt, steering, sailing), world, view)
             view.update(world, steering, dt)
 
@@ -415,10 +426,10 @@ def launch_boat_rescue(
             if win_time > WIN_DURATION:
                 running = False
                 context[WIN] = True
+        elif countdown.visible:
+            countdown.draw("TIENS-TOI\nDROIT !" if playing else "OÙ ES-TU ?")
         elif not control.player_visible:
             draw_banner(screen, "\nOÙ ES-TU ?", text_size)
-        elif not control.ready:
-            draw_banner(screen, "\nTIENS-TOI\nDROIT !", text_size)
         elif hint_time > 0:
             hint_time -= dt
             draw_banner(screen, "\nPENCHE-TOI\nPOUR TOURNER !", text_size)

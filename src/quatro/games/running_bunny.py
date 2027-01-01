@@ -41,6 +41,12 @@ from quatro.graphics.animation.obstacles import (
     create_mole_frame,
 )
 from quatro.graphics.background import draw_background_from_asset
+from quatro.graphics.countdown import (
+    COUNTDOWN_SOUNDS,
+    Countdown,
+    create_picture_lights,
+    draw_loading,
+)
 from quatro.graphics.depth_sprite import (
     DepthSprite,
     add_fog,
@@ -399,7 +405,11 @@ def launch_running_bunny(
     context = {WIN: False, SCORE: 0}
     screen = init_screen(resolution)
     toggle_audio(audio)
+    draw_background_from_asset(screen, "night_wheat_field")
+    countdown = Countdown(screen, create_picture_lights(screen, [create_carrot()] * 3))
+    draw_loading(screen, countdown.lights)
     preload_sounds("beep", "booing", "bounce", "win", "shimmer_win")
+    preload_sounds(*COUNTDOWN_SOUNDS)
     key_debouncer = KeyDebouncer(cooldown_ms=200)
     camera = create_camera(screen)
     moving_tracks = create_scenery(camera)
@@ -430,15 +440,17 @@ def launch_running_bunny(
         if not pause:
             WheatRow.time += dt
             particles.update(dt)
+            countdown.update(dt)
+        waiting = countdown.running
         for track in moving_tracks + moving_elements:
-            track.move(dt=dt)
+            track.move(dt=0 if waiting else dt)
         for track in moving_tracks:
             track.draw(screen)
         draw_sorted(moving_elements, screen, z_min=player.z)
         player.draw_shadow(screen)
-        player.draw(screen, dt=0 if pause else dt)
+        player.draw(screen, dt=0 if pause or waiting else dt)
         draw_sorted(moving_elements, screen, z_max=player.z)
-        if player.enabled and not pause:
+        if player.enabled and not pause and not waiting:
             score = handle_collisions(
                 player,
                 moving_elements,
@@ -468,6 +480,8 @@ def launch_running_bunny(
                     track.toggle_visibility(not pause)
         if pause:
             draw_banner(screen, "PAUSE")
+        elif not winning:
+            countdown.draw()
         player.toggle_pause(pause)
 
         # Win event: the bunny runs away
