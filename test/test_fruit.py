@@ -218,7 +218,7 @@ class Player:
             hand.move_towards_ip(goal, self.speed * dt)
 
 
-def play_with_camera(seed, speed, skill, **pose):
+def play_with_camera(seed, speed, skill, period=6, **pose):
     """The whole chain: player, slow camera, hands, game"""
     random.seed(seed)
     world, player = FruitWorld(), Player(speed, skill)
@@ -227,7 +227,7 @@ def play_with_camera(seed, speed, skill, **pose):
     frame = 0
     while not world.over and frame < 60 * (DURATION + 30):
         player.update(world, 1 / 60)
-        if frame % 6 == 0:  # 10 images per second
+        if frame % period == 0:  # 10 images per second by default
             noise = np.zeros((17, 3))
             noise[:, :2] = np.random.default_rng(frame).normal(0, 2, (17, 2))
             body.last_keypoints = create_pose(player.hands, **pose) + noise
@@ -244,6 +244,10 @@ def test_game_can_be_won_by_a_slow_player(seed):
 
 def test_game_can_be_won_without_the_wrists():
     assert play_with_camera(1, speed=1100, skill=0.8, wrists=0.0).won
+
+
+def test_game_can_be_won_with_a_slow_camera():
+    assert play_with_camera(1, speed=1100, skill=0.8, period=12).won
 
 
 def test_doing_nothing_is_not_enough():

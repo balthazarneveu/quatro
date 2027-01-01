@@ -28,7 +28,8 @@ FOREARM_LENGTH = 0.9  # Relative to the arm, when the wrist is not visible
 ANCHOR_SPEED = 0.07  # At each update: leaning and stepping aside also move the hands
 NEW_PLAYER_DISTANCE = 1.5
 STILL_DISTANCE = 0.25  # Smaller moves are progressively filtered
-HOLD_DURATION = 0.4  # seconds. The detection often misses a fast hand
+MAX_INTERVAL = 0.22  # seconds between two poses: 0.1 to 0.2 with the AI camera
+HOLD_DURATION = 0.5  # seconds. The detection often misses a fast hand
 LOST_HANDS_DELAY = 2.0
 LOST_PLAYER_DELAY = 1.5
 
@@ -153,7 +154,7 @@ class HandsControl:
         self._follow_shoulders([keypoints[index] for index in SHOULDERS])
         if self.anchor is None:
             return
-        elapsed = min(max(self.age, 0.03), 0.15)
+        elapsed = min(max(self.age, 0.03), MAX_INTERVAL)
         self.interval += 0.3 * (elapsed - self.interval)
         joints = {}
         for index in (NOSE,) + SHOULDERS + ELBOWS:
