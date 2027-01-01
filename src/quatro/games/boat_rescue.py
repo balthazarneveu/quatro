@@ -27,7 +27,13 @@ from quatro.games.rescue_world import (
 from quatro.graphics.animation import sea_sprites
 from quatro.graphics.canvas import vertical_gradient
 from quatro.graphics.depth_sprite import DepthSprite
-from quatro.graphics.hud import draw_banner, draw_victory, format_time, get_font
+from quatro.graphics.hud import (
+    draw_banner,
+    draw_marker_status,
+    draw_victory,
+    format_time,
+    get_font,
+)
 from quatro.graphics.particles import Particles
 from quatro.sound.sound import (
     pause_all_sounds,
@@ -361,7 +367,9 @@ def launch_boat_rescue(
     pygame.display.flip()  # The camera needs a few seconds
     preload_sounds("beep", "win", "booing", "bounce", "shimmer_win")
     world = World(num_sharks=2 + game_config.get(DIFFICULTY, EASY))
-    body_control = create_camera_controller() if WEBCAM in controller else None
+    body_control = (
+        create_camera_controller(track_marker=True) if WEBCAM in controller else None
+    )
     control = LeanControl(body_control)
     play_sound("chill_music", loop=-1)
     key_debouncer = KeyDebouncer(cooldown_ms=200)
@@ -388,6 +396,8 @@ def launch_boat_rescue(
 
         view.draw(world)
         view.draw_hud(world, control.steering)
+        if control.marker_angle is not None:
+            draw_marker_status(screen, control.marker_angle)
         text_size = round(92 * view.zoom)
         if pause:
             draw_banner(screen, "PAUSE")

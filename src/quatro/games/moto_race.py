@@ -29,7 +29,13 @@ from quatro.games.moto_track import (
 )
 from quatro.graphics.animation import road_sprites
 from quatro.graphics.depth_sprite import DepthSprite, fog_amount
-from quatro.graphics.hud import draw_banner, draw_victory, format_time, get_font
+from quatro.graphics.hud import (
+    draw_banner,
+    draw_marker_status,
+    draw_victory,
+    format_time,
+    get_font,
+)
 from quatro.graphics.particles import Particles
 from quatro.sound.sound import (
     pause_all_sounds,
@@ -52,7 +58,7 @@ BIKE_WIDTH = 7.2
 MAX_TILT = 30  # degrees
 MESSAGE_DURATION = 2.0
 END_DURATION = 7.0
-STAR_TIMES = (95.0, 108.0)  # Less than this for 3 stars, 2 stars
+STAR_TIMES = (103.0, 115.0)  # Less than this for 3 stars, 2 stars
 
 CONFETTI = [(255, 90, 90), (255, 210, 80), (110, 220, 140), (120, 180, 255)]
 GOLD = [(255, 236, 130), (255, 206, 60), (255, 255, 255)]
@@ -483,7 +489,9 @@ def launch_moto_race(
     view = RoadView(screen)
     preload_sounds("beep", "win", "rock_hits_lion", "booing", "shimmer_win")
     race = Race()
-    body_control = create_camera_controller() if WEBCAM in controller else None
+    body_control = (
+        create_camera_controller(track_marker=True) if WEBCAM in controller else None
+    )
     control = LeanControl(body_control, use_hands=True)
     play_sound("groovy_shake", loop=-1)
     key_debouncer = KeyDebouncer(cooldown_ms=200)
@@ -513,6 +521,8 @@ def launch_moto_race(
 
         view.draw(race)
         view.draw_hud(race)
+        if control.marker_angle is not None:
+            draw_marker_status(screen, control.marker_angle)
         size = round(92 * view.zoom)
         if pause:
             draw_banner(screen, "PAUSE")

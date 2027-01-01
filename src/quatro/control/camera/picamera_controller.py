@@ -17,6 +17,7 @@ WINDOW_SIZE_H_W = (480, 640)
 DETECTION_THRESHOLD = 0.3
 MIN_TOTAL_WEIGHT = 0.2
 NUM_KEYPOINTS = 17
+MARKER_IMAGE_SIZE = (1280, 960)  # More details, to see the marker from far away
 MAX_KEYPOINTS_AGE = 1.0  # seconds. Stop steering when the player has left
 MOTION_AMPLIFICATION = 4.0  # Small moves are enough to cross the screen
 
@@ -37,8 +38,11 @@ class PiCameraController(CameraController):
         webcam_show: bool = False,
         allow_hand_control: bool = False,
         allow_body_control: bool = True,
+        track_marker: bool = False,
     ):
-        super().__init__(webcam_show, allow_hand_control, allow_body_control)
+        super().__init__(
+            webcam_show, allow_hand_control, allow_body_control, track_marker
+        )
         assert MODEL_PATH.exists(), f"Model path {MODEL_PATH} does not exist."
         # (17, 3) array: x, y, confidence. Set by the callback, which may run as soon as
         # the camera is started
@@ -54,7 +58,13 @@ class PiCameraController(CameraController):
             raise ValueError("Network is not a pose estimation task")
 
         self.picam2 = Picamera2(self.imx500.camera_num)
+        streams = {}
+        if track_marker:
+            # The first plane of YUV images is the grayscale image
+            streams["lores"] = {"size": MARKER_IMAGE_SIZE, "format": "YUV420"}
+            streams["main"] = {"size": MARKER_IMAGE_SIZE}
         config = self.picam2.create_preview_configuration(
+            **streams,
             controls={"FrameRate": intrinsics.inference_rate},
             buffer_count=12,
         )
@@ -65,6 +75,10 @@ class PiCameraController(CameraController):
 
     def _update_keypoints(self, request) -> None:
         """Camera callback: decode the output of the network, keep the keypoints of the player."""
+        if self.marker_tracker is not None:
+            image = request.make_array("lores")
+            width, height = MARKER_IMAGE_SIZE
+            self.marker_tracker.update(image[:height, :width])
         outputs = self.imx500.get_outputs(
             metadata=request.get_metadata(), add_batch=True
         )

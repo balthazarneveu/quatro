@@ -121,6 +121,7 @@ class FakeBody:
     TILT = 4.0
     world = None
     released = False
+    current_marker = None
     current_lean = TILT
 
     def process_webcam(self):
@@ -149,7 +150,7 @@ def test_win_by_leaning(monkeypatch):
 
     monkeypatch.setattr(pygame.time, "Clock", FakeClock)
     monkeypatch.setattr(boat_rescue, "World", create_world)
-    monkeypatch.setattr(boat_rescue, "create_camera_controller", lambda: body)
+    monkeypatch.setattr(boat_rescue, "create_camera_controller", lambda **_: body)
     context = boat_rescue.launch_boat_rescue(
         (180, 320), audio=False, controller=(WEBCAM,)
     )

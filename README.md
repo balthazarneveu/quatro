@@ -15,6 +15,11 @@ Move in front of the camera (Raspberry Pi AI camera or webcam), or use the arrow
 - 🏍️ `python script/launch_single_game.py -g moto`: hold imaginary handlebars with both hands, and tilt them to turn.
   Overtake the cars and reach the checkpoints in time.
 
+## Steering with a marker
+For the boat and the motorcycle, print [the markers](docs/marker.pdf) (`script/create_marker.py`),
+cut one out **with its white border**, and glue it on a stick, a plate or a toy steering wheel.
+Show it to the camera and turn it: it takes over as soon as it is detected.
+
 # Setup
 
 ```bash

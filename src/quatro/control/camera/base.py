@@ -19,6 +19,7 @@ class CameraController(ABC):
         webcam_show: bool = False,
         allow_hand_control: bool = False,
         allow_body_control: bool = True,
+        track_marker: bool = False,
     ):
         """Base camera controller class.
 
@@ -26,6 +27,7 @@ class CameraController(ABC):
             webcam_show (bool): Whether to show the webcam feed
             allow_hand_control (bool): Whether to enable hand control
             allow_body_control (bool): Whether to enable body control
+            track_marker (bool): Whether to look for an ArUco marker, used as a wheel
         """
         assert (
             allow_hand_control or allow_body_control
@@ -39,7 +41,17 @@ class CameraController(ABC):
         self.current_lean: Optional[float] = None
         # (degrees, reliability) of the line between the hands. None if unknown
         self.current_hands: Optional[Tuple[float, float]] = None
+        self.marker_tracker = None
+        if track_marker:
+            from quatro.control.camera.marker import MarkerTracker
+
+            self.marker_tracker = MarkerTracker()
         self._previous_position: Optional[float] = None
+
+    @property
+    def current_marker(self) -> Optional[float]:
+        """Angle of the marker in degrees, None if it is not visible."""
+        return None if self.marker_tracker is None else self.marker_tracker.angle
 
     @abstractmethod
     def get_frame(self) -> Optional[np.ndarray]:

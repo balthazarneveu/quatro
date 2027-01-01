@@ -39,13 +39,16 @@ class MediaPipeController(CameraController):
         webcam_show: bool = False,
         allow_hand_control: bool = False,
         allow_body_control: bool = True,
+        track_marker: bool = False,
     ):
-        super().__init__(webcam_show, allow_hand_control, allow_body_control)
+        super().__init__(
+            webcam_show, allow_hand_control, allow_body_control, track_marker
+        )
         self.cap = cv2.VideoCapture(0)
         if not self.cap.isOpened():
             raise RuntimeError("Cannot open the webcam")
-        self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, 320)
-        self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 240)
+        self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640 if track_marker else 320)
+        self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480 if track_marker else 240)
 
         self.motion_detector = HeuristicsDetector()
         self.hands = None
@@ -79,6 +82,8 @@ class MediaPipeController(CameraController):
         if not success:
             self._stop.wait(0.1)  # Do not hog the CPU if the webcam is unplugged
             return None
+        if self.marker_tracker is not None:
+            self.marker_tracker.update(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY))
         return frame
 
     def detect_position(self, frame: Optional[np.ndarray]) -> Optional[float]:
