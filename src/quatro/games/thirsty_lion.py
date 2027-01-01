@@ -32,7 +32,7 @@ from quatro.games.common import (
 from quatro.graphics.animation.lion import Lion
 from quatro.graphics.animation.smash_effect import SmashEffect
 from quatro.graphics.background import draw_background_from_asset
-from quatro.graphics.hud import draw_gauge, draw_text
+from quatro.graphics.hud import draw_banner, draw_gauge, draw_text
 from quatro.sound.sound import (
     pause_all_sounds,
     play_sound,
@@ -347,7 +347,7 @@ def launch_thirsty_lion(
             player.can_collide = False
         if winning and not pause:
             player.z += 10.0 * dt
-            draw_text(screen, f"____ WIN ____ \n  SCORE = {score:.1f} ")
+            draw_banner(screen, "GAGNÉ !")
             if player.z > 100.0:
                 running = False
                 context[WIN] = True

@@ -1,3 +1,4 @@
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -8,6 +9,7 @@ from picamera2.devices.imx500 import IMX500, NetworkIntrinsics
 from picamera2.devices.imx500.postprocess_highernet import postprocess_higherhrnet
 
 from quatro.control.camera.base import CameraController
+from quatro.control.camera.player_selection import PlayerSelector
 
 MODEL_PATH = Path("/usr/share/imx500-models/imx500_network_higherhrnet_coco.rpk")
 WINDOW_SIZE_H_W = (480, 640)
@@ -15,6 +17,11 @@ DETECTION_THRESHOLD = 0.3
 MIN_TOTAL_WEIGHT = 0.2
 NUM_KEYPOINTS = 17
 MOTION_AMPLIFICATION = 4.0  # Small moves are enough to cross the screen
+
+
+def average_x(keypoints: np.ndarray) -> float:
+    """Average lateral position in pixels, weighted by the confidence of the keypoints"""
+    return float(np.average(keypoints[:, 0], weights=keypoints[:, 2]))
 
 
 class PiCameraController(CameraController):
@@ -34,6 +41,7 @@ class PiCameraController(CameraController):
         # (17, 3) array: x, y, confidence. Set by the callback, which may run as soon as
         # the camera is started
         self.last_keypoints: Optional[np.ndarray] = None
+        self.player_selector = PlayerSelector()
 
         self.imx500 = IMX500(MODEL_PATH)
         intrinsics = self.imx500.network_intrinsics
@@ -54,7 +62,7 @@ class PiCameraController(CameraController):
         self.imx500.set_auto_aspect_ratio()
 
     def _update_keypoints(self, request) -> None:
-        """Camera callback: decode the output of the network for the first person detected."""
+        """Camera callback: decode the output of the network, keep the keypoints of the player."""
         outputs = self.imx500.get_outputs(
             metadata=request.get_metadata(), add_batch=True
         )
@@ -69,7 +77,15 @@ class PiCameraController(CameraController):
             network_postprocess=True,
         )
         if scores is not None and len(scores) > 0:
-            self.last_keypoints = np.reshape(keypoints[0], (NUM_KEYPOINTS, 3))
+            self._select_player(np.reshape(keypoints, (-1, NUM_KEYPOINTS, 3)))
+
+    def _select_player(self, people: np.ndarray) -> None:
+        """Ignore the spectators. people: (number of people, 17, 3) array"""
+        people = [p for p in people if p[:, 2].sum() > MIN_TOTAL_WEIGHT]
+        positions = [average_x(person) / WINDOW_SIZE_H_W[1] for person in people]
+        index = self.player_selector.select(positions, time.monotonic())
+        if index is not None:
+            self.last_keypoints = people[index]
 
     def get_frame(self) -> Optional[np.ndarray]:
         """Frames are only needed for display."""
@@ -78,7 +94,7 @@ class PiCameraController(CameraController):
         return cv2.cvtColor(self.picam2.capture_array(), cv2.COLOR_BGR2RGB)
 
     def detect_position(self, frame: Optional[np.ndarray]) -> Optional[float]:
-        """Average position of the last keypoints, weighted by their confidence."""
+        """Position of the player, from the last keypoints."""
         keypoints = self.last_keypoints
         if keypoints is None:
             return None
@@ -88,12 +104,7 @@ class PiCameraController(CameraController):
                 if confidence > DETECTION_THRESHOLD:
                     center = (int(width - x), int(y))
                     cv2.circle(frame, center, 5, (0, 0, 255), -1)
-        weights = keypoints[:, 2]
-        total_weight = weights.sum()
-        if total_weight <= MIN_TOTAL_WEIGHT:
-            return None
-        x = (keypoints[:, 0] * weights).sum() / total_weight
-        mirrored_position = (width - x) / width
+        mirrored_position = (width - average_x(keypoints)) / width
         return float(0.5 + MOTION_AMPLIFICATION * (mirrored_position - 0.5))
 
     def release_resources(self) -> None:

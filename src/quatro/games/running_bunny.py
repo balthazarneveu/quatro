@@ -480,7 +480,7 @@ def launch_running_bunny(
             player.enabled = False
         if winning and not pause:
             player.z += 20.0 * dt
-            draw_banner(screen, "YOU WIN!")
+            draw_banner(screen, "GAGNÉ !")
             if random.random() < 8 * dt:
                 position = (
                     random.uniform(0.1, 0.9) * screen.get_width(),
