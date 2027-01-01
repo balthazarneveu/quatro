@@ -21,6 +21,8 @@ from quatro.games.fruit_world import (
     BOMB,
     BOMB_POINTS,
     COMBO,
+    DUO_GOAL,
+    TEAM_BONUS,
     DURATION,
     EXPLOSION,
     FRENZY,
@@ -61,6 +63,7 @@ def create_pose(hands, wrists=0.8, elbows=0.8, shoulders=0.8):
 class FakeBody:
     def __init__(self, keypoints=None):
         self.last_keypoints = keypoints
+        self.last_people = None
         self.released = False
 
     def process_webcam(self):
@@ -77,7 +80,7 @@ def test_hands_are_mirrored_and_reach_their_target():
     control.update(1 / 60)
     assert control.hands[0].position.distance_to(left) < 2
     assert control.hands[1].position.distance_to(right) < 2
-    assert control.segments == [] or all(a == b for a, b in control.segments)
+    assert control.segments == [] or all(a == b for a, b, _ in control.segments)
     # A fast move between two images of the camera is drawn continuously
     body.last_keypoints = create_pose(((600, 400), right))
     path = []
@@ -86,7 +89,7 @@ def test_hands_are_mirrored_and_reach_their_target():
         path += control.segments[:1]
     assert control.hands[0].position.distance_to((600, 400)) < 2
     assert all(a[1] == b[0] for a, b in zip(path, path[1:]))
-    assert max(a.distance_to(b) for a, b in path) < 250
+    assert max(a.distance_to(b) for a, b, _ in path) < 250
 
 
 def test_wrists_not_visible():
@@ -114,7 +117,7 @@ def test_player_leaves():
     assert control.player_visible and control.hands_visible
     for _ in range(180):
         control.update(1 / 60)
-    assert not control.player_visible and not control.joints
+    assert not control.player_visible and not control.players[0].joints
 
 
 def test_left_and_right_confused():
@@ -146,16 +149,16 @@ def test_start_by_slicing():
         world.update(1 / 60)
     assert not world.started and world.time == 0 and len(world.fruits) == 1
     fruit = world.fruits[0]
-    still = [((fruit.x, fruit.y), (fruit.x + 1, fruit.y))]
+    still = [((fruit.x, fruit.y), (fruit.x + 1, fruit.y), 0)]
     assert world.update(1 / 60, still) == []
-    fast = [((0, fruit.y - 50), (700, fruit.y + 50))]  # Goes through the fruit
+    fast = [((0, fruit.y - 50), (700, fruit.y + 50), 0)]  # Goes through the fruit
     assert names(world.update(1 / 60, fast)) == [SLICE, START]
     assert world.started and world.points == 0
 
 
 def test_combo():
     world = create_started_world(*[Fruit("kiwi", 150 * i, 500) for i in range(1, 5)])
-    events = world.update(1 / 60, [((0, 500), (700, 500))])
+    events = world.update(1 / 60, [((0, 500), (700, 500), 0)])
     assert names(events) == [SLICE] * 4 and world.points == 4
     for _ in range(60):
         events += world.update(1 / 60)
@@ -165,14 +168,14 @@ def test_combo():
 def test_bomb_is_not_the_end():
     world = create_started_world(Fruit(BOMB, 300, 500))
     world.points = 10
-    assert world.update(1 / 60, [((0, 555), (700, 555))]) == []  # Close: forgiven
-    assert names(world.update(1 / 60, [((0, 500), (700, 500))])) == [EXPLOSION]
+    assert world.update(1 / 60, [((0, 555), (700, 555), 0)]) == []  # Close: forgiven
+    assert names(world.update(1 / 60, [((0, 500), (700, 500), 0)])) == [EXPLOSION]
     assert world.points == 10 - BOMB_POINTS and not world.over
 
 
 def test_golden_fruit():
     world = create_started_world(Fruit(GOLDEN, 300, 500), Fruit(BOMB, 600, 900))
-    assert FRENZY in names(world.update(1 / 60, [((0, 500), (400, 500))]))
+    assert FRENZY in names(world.update(1 / 60, [((0, 500), (400, 500), 0)]))
     assert world.frenzy > 0 and world.fruits == []
 
 
@@ -186,18 +189,25 @@ def test_time_stops_without_hands():
 class Player:
     """Sees the fruits with a delay, moves at a limited speed, misses a part of them"""
 
-    def __init__(self, speed=1100.0, skill=0.8):
+    def __init__(self, speed=1100.0, skill=0.8, half=None):
         self.speed, self.skill = speed, skill
-        self.hands = [pygame.Vector2(200, 800), pygame.Vector2(520, 800)]
+        self.half = half  # Of the screen, when there are two players
+        self.left, self.right = 0.0, SIZE[0]
+        if half is not None:
+            self.left, self.right = half * SIZE[0] / 2, (half + 1) * SIZE[0] / 2
+        center, shift = (self.left + self.right) / 2, (self.right - self.left) / 4
+        self.middle = center
+        self.hands = [pygame.Vector2(center + d, 800) for d in (-shift, shift)]
         self.goals = [None, None]
         self.decided = {}
 
     def update(self, world, dt):
         reachable = [f for f in world.fruits if 200 < f.y < 950 and f.kind != BOMB]
+        reachable = [f for f in reachable if self.left <= f.x <= self.right]
         for index, hand in enumerate(self.hands):
             goal = self.goals[index]
             if goal is None or hand.distance_to(goal) < 5:
-                side = [f for f in reachable if (f.x < SIZE[0] / 2) == (index == 0)]
+                side = [f for f in reachable if (f.x < self.middle) == (index == 0)]
                 fruits = [
                     f
                     for f in side
@@ -256,8 +266,131 @@ def test_doing_nothing_is_not_enough():
     while not world.over:
         # Hands trembling in the middle of the screen
         y = 600 + random.uniform(-1, 1)
-        events += world.update(1 / 60, [((300, 600), (300, y)), ((500, 600), (500, y))])
+        blades = [((x, 600), (x, y), 0) for x in (300, 500)]
+        events += world.update(1 / 60, blades)
     assert names(events) == [TIME_OUT] and world.points == 0
+
+
+def in_image(pose, x, scale=1.0):
+    """Move the player in the image of the camera"""
+    pose = pose.copy()
+    pose[:, 0] = x + (pose[:, 0] - SHOULDERS_CENTER[0]) * scale
+    pose[:, 1] = SHOULDERS_CENTER[1] + (pose[:, 1] - SHOULDERS_CENTER[1]) * scale
+    return pose
+
+
+UP, DOWN = ((200, 500), (520, 500)), ((250, 1240), (470, 1240))
+LEFT, RIGHT = 450, 190  # In the image, which is not mirrored
+
+
+def watch(control, *people, duration=2.0):
+    """The first person is the one selected by the camera"""
+    for frame in range(int(duration * 60)):
+        if frame % 6 == 0:
+            people = [person.copy() for person in people]
+            control.body_control.last_keypoints = people[0]
+            control.body_control.last_people = people
+        control.update(1 / 60)
+
+
+def test_second_player_joins_and_leaves():
+    control = HandsControl(SIZE, FakeBody())
+    first, second = in_image(create_pose(UP), LEFT), in_image(create_pose(UP), RIGHT)
+    watch(control, first)
+    assert len(control.players) == 1
+    watch(control, first, second, duration=3)
+    assert [player.index for player in control.players] == [0, 1]
+    left, right = control.players
+    assert left.center == pytest.approx(0.28, abs=0.01)
+    assert right.center == pytest.approx(0.72, abs=0.01)
+    # The camera selects the other one: nobody is exchanged
+    watch(control, second, first)
+    assert left.age < 0.2 and left.anchor.x < right.anchor.x
+    # One of them leaves: the other one gets the whole screen
+    watch(control, second, duration=6)
+    assert control.players == [right] and right.index == 1
+    assert right.center == pytest.approx(0.5, abs=0.01)
+    watch(control, second, first, duration=3)
+    assert sorted(player.index for player in control.players) == [0, 1]
+
+
+def test_short_occlusion_is_forgiven():
+    control = HandsControl(SIZE, FakeBody())
+    first, second = in_image(create_pose(UP), LEFT), in_image(create_pose(UP), RIGHT)
+    watch(control, first, second)
+    players = list(control.players)
+    watch(control, first, duration=1.5)
+    watch(control, first, second)
+    assert control.players == players and len(players) == 2
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        in_image(create_pose(DOWN), RIGHT),  # Only watching
+        in_image(create_pose(UP), RIGHT, scale=0.4),  # In the background
+        in_image(create_pose(UP), LEFT + 20),  # The same person, detected twice
+        in_image(create_pose(UP, shoulders=0.1), RIGHT),  # Detection error
+    ],
+)
+def test_bystanders_do_not_join(other):
+    control = HandsControl(SIZE, FakeBody())
+    watch(control, in_image(create_pose(UP), LEFT), other, duration=4)
+    assert len(control.players) == 1
+
+
+def test_goal_with_two_players():
+    world = create_started_world()
+    world.points = 40
+    world.set_num_players(2)
+    assert world.goal == 40 + round(DUO_GOAL * 30)
+    world.set_num_players(1)
+    assert world.goal == 70 and not world.over
+
+
+def test_team_combo():
+    kiwis = [Fruit("kiwi", 150 * i, 500) for i in range(1, 5)]
+    world = create_started_world(*kiwis)
+    events = world.update(
+        1 / 60, [((0, 500), (310, 500), 0), ((390, 500), (700, 500), 1)]
+    )
+    for _ in range(60):
+        events += world.update(1 / 60)
+    combos = [event for event in events if event.name == COMBO]
+    assert len(combos) == 1 and combos[0].team
+    assert world.contributions == [2, 2] and world.points == 4 + 3 + TEAM_BONUS
+
+
+def play_together(seed, speed, skill, period=6):
+    """Each player slices the fruits of one half of the screen"""
+    random.seed(seed)
+    world = FruitWorld()
+    bots = [Player(speed, skill, half) for half in (0, 1)]
+    control = HandsControl(SIZE, FakeBody())
+    for frame in range(int(60 * (DURATION + 30))):
+        for bot in bots:
+            bot.update(world, 1 / 60)
+        if frame % period == 0:
+            people = []
+            for bot, x in zip(bots, (LEFT, RIGHT)):
+                # From the screen to the position in front of a single player
+                center = (0.28, 0.72)[bot.half] * SIZE[0]
+                hands = [(360 + (h.x - center) / 0.76, h.y) for h in bot.hands]
+                people.append(in_image(create_pose(hands), x))
+            control.body_control.last_keypoints = people[0]
+            control.body_control.last_people = people
+        control.update(1 / 60)
+        world.set_num_players(len(control.players))
+        world.update(1 / 60, control.segments, control.hands_visible)
+        if world.over:
+            break
+    return world
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_two_slow_players_win_together(seed):
+    world = play_together(seed, speed=900, skill=0.7)
+    assert world.won and min(world.contributions) > 10
 
 
 class FakeClock:

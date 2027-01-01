@@ -14,6 +14,9 @@ HEIGHT = 1280.0
 GRAVITY = 620.0  # Low: the fruits float for a while
 DURATION = 90.0
 GOAL = 70  # Points to fill the glass
+DUO_GOAL = 2.0  # Two players have to slice more fruits...
+DUO_RHYTHM = 0.62  # ...which are thrown faster
+TEAM_BONUS = 1  # Combo made by both players
 
 RADIUS = {
     "watermelon": 92.0,
@@ -61,6 +64,7 @@ class Event:
     angle: float = 0.0  # Of the blade, in degrees, counterclockwise on the screen
     value: int = 0  # Points
     velocity: Tuple[float, float] = (0.0, 0.0)
+    team: bool = False  # Combo made by both players
 
 
 class Fruit:
@@ -101,6 +105,9 @@ class FruitWorld:
         ]
         self.queue: List[list] = []  # [delay, kind, x]
         self.time = 0.0
+        self.goal = GOAL
+        self.num_players = 1
+        self.contributions = [0, 0]  # Fruits sliced by each player
         self.points = 0
         self.sliced = 0
         self.best_combo = 0
@@ -108,7 +115,7 @@ class FruitWorld:
         self.won = self.lost = False
         self.next_wave = 0.8
         self.goldens = list(FRENZY_TIMES)
-        self.combo: List[Tuple[float, float]] = []  # Positions of the fruits
+        self.combo: List[Tuple[float, float, int]] = []  # Fruits: x, y, player
         self.combo_age = 0.0
         self.last_kind: Optional[str] = None
 
@@ -120,13 +127,23 @@ class FruitWorld:
     def time_left(self) -> float:
         return max(0.0, DURATION - self.time)
 
+    def set_num_players(self, count: int) -> None:
+        """They play together. Only the remaining part of the glass changes"""
+        if count == self.num_players or self.over:
+            return
+        ratio = DUO_GOAL if count > 1 else 1 / DUO_GOAL
+        remaining = max(1, round((self.goal - self.points) * ratio))
+        self.goal = self.points + remaining
+        self.num_players = count
+
     def update(
         self, dt: float, blades: Sequence[Tuple] = (), playing: bool = True
     ) -> List[Event]:
         """Move everything.
 
         Args:
-            blades: (start, end) of the move of each hand since the last update
+            blades: (start, end, index of the player) of the move of each hand since
+                the last update
             playing: False when the hands can't be seen: time stops, no more fruits
         """
         if dt <= 0:
@@ -144,7 +161,7 @@ class FruitWorld:
         self.combo_age += dt
         if self.combo and self.combo_age > COMBO_DELAY:
             events += self._finish_combo()
-        if self.points >= GOAL:
+        if self.points >= self.goal:
             self.won = True
             events.append(Event(WON))
         elif self.time >= DURATION:
@@ -163,11 +180,12 @@ class FruitWorld:
             return
         if self.frenzy > 0:
             self.queue.append([0.0, self._choose(), self._lanes(1)[0]])
-            self.next_wave = 0.33
+            self.next_wave = 0.33 * self._rhythm
             return
         progress = self.time / DURATION
         most = 2 + int(progress * 3)  # 2, 3, then 4 fruits
         count = random.randint(max(1, most - 2), most)
+        count += self.num_players > 1 and self.time > 10
         kinds = [self._choose() for _ in range(count)]
         if self.goldens and self.time > self.goldens[0]:
             self.goldens.pop(0)
@@ -178,7 +196,12 @@ class FruitWorld:
         for kind, x in zip(kinds, self._lanes(len(kinds))):
             self.queue.append([delay, kind, x])
             delay += random.choice((0.0, 0.15, 0.3))
-        self.next_wave = delay + random.uniform(1.5, 2.0) - 0.3 * progress
+        pause = random.uniform(1.5, 2.0) - 0.3 * progress
+        self.next_wave = delay + pause * self._rhythm
+
+    @property
+    def _rhythm(self) -> float:
+        return DUO_RHYTHM if self.num_players > 1 else 1.0
 
     def _choose(self) -> str:
         """Never the same fruit twice in a row"""
@@ -206,7 +229,7 @@ class FruitWorld:
 
     def _slice(self, dt: float, blades) -> List[Event]:
         events = []
-        for start, end in blades:
+        for start, end, player in blades:
             move = pygame.Vector2(end) - pygame.Vector2(start)
             if move.length() < MIN_BLADE_SPEED * dt:
                 continue
@@ -216,10 +239,10 @@ class FruitWorld:
                 distance = distance_to_segment((fruit.x, fruit.y), start, end)
                 if distance < RADIUS[fruit.kind] + margin:
                     self.fruits.remove(fruit)
-                    events += self._touch(fruit, angle)
+                    events += self._touch(fruit, angle, player)
         return events
 
-    def _touch(self, fruit: Fruit, angle: float) -> List[Event]:
+    def _touch(self, fruit: Fruit, angle: float, player: int) -> List[Event]:
         def event(name, value=0):
             velocity = fruit.vx, fruit.vy
             return Event(name, fruit.x, fruit.y, fruit.kind, angle, value, velocity)
@@ -235,7 +258,8 @@ class FruitWorld:
         points = GOLDEN_POINTS if fruit.kind == GOLDEN else 1
         self.points += points
         self.sliced += 1
-        self.combo.append((fruit.x, fruit.y))
+        self.contributions[player] += 1
+        self.combo.append((fruit.x, fruit.y, player))
         self.combo_age = 0.0
         events = [event(SLICE, points)]
         if fruit.kind == GOLDEN:
@@ -248,11 +272,12 @@ class FruitWorld:
 
     def _finish_combo(self) -> List[Event]:
         count = len(self.combo)
-        x, y = (sum(values) / count for values in zip(*self.combo))
+        x, y, _ = (sum(values) / count for values in zip(*self.combo))
+        team = len({player for _, _, player in self.combo}) > 1
         self.combo = []
         if count < MIN_COMBO:
             return []
         self.best_combo = max(self.best_combo, count)
-        bonus = min(count - 1, 4)
+        bonus = min(count - 1, 4) + TEAM_BONUS * team
         self.points += bonus
-        return [Event(COMBO, x, y, str(count), value=bonus)]
+        return [Event(COMBO, x, y, str(count), value=bonus, team=team)]

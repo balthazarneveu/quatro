@@ -1,4 +1,7 @@
-"""Slice juicy fruits with both hands to fill the glass, before the end of the time."""
+"""Slice juicy fruits with both hands to fill the glass, before the end of the time.
+
+A second player can join at any time, by raising a hand next to the first one.
+"""
 
 import math
 import random
@@ -9,7 +12,7 @@ from typing import List, Optional, Sequence, Tuple
 import pygame
 
 from quatro.control.camera import create_camera_controller
-from quatro.control.hands_control import ELBOWS, NOSE, SHOULDERS, HandsControl
+from quatro.control.hands_control import ELBOWS, NOSE, SHOULDERS, HandsControl, Player
 from quatro.control.properties import KEYBOARD, WEBCAM
 from quatro.games.common import DEFAULT_GAME_CONFIG, SCORE, WIN
 from quatro.games.fruit_world import (
@@ -47,10 +50,16 @@ from quatro.system.window import init_screen
 
 ANGLE_STEP = 15  # degrees between two prepared images
 TRAIL_DURATION = 0.22
-# One color for each hand, and the mouse
-HAND_COLORS = ((70, 200, 255), (255, 110, 200), (255, 210, 80))
+# One color for each hand of each player, and the mouse
+HAND_COLORS = (
+    (70, 200, 255),
+    (255, 110, 200),
+    (120, 240, 110),
+    (255, 160, 60),
+    (255, 226, 90),
+)
 SHADOW = (84, 52, 44)  # Of the player on the wall
-HEADBAND = (214, 56, 60)
+HEADBANDS = ((226, 60, 64), (60, 176, 96))  # One color for each player
 NUM_STRIPS = 32
 DRYING = 18  # Opacity of the clean wall over the stains, twice per second
 MESSAGE_DURATION = 1.6
@@ -134,6 +143,7 @@ class FruitView:
         self.strip = 0
         self.juices: List[tuple] = []  # Colors in the glass, one for each point
         self.level = 0.0  # Displayed level of the glass
+        self.goal = float(GOAL)
         self._load()
 
     def _load(self) -> None:
@@ -194,7 +204,9 @@ class FruitView:
             if event.value > 1:
                 self._add_text(f"+{event.value}", 90, (255, 236, 120), event)
         elif event.name == COMBO:
-            self._add_text(f"COMBO x{event.kind} !", 104, (255, 220, 70), event)
+            text = "COMBO D'ÉQUIPE !" if event.team else f"COMBO x{event.kind} !"
+            size = 92 if event.team else 104
+            self._add_text(text, size, (255, 220, 70), event)
             colors = list(JUICE.values())
             for index in range(event.value):
                 self.drops.append([*position, -0.1 * index, random.choice(colors)])
@@ -203,7 +215,7 @@ class FruitView:
             self.shake = 0.5
             self.particles.burst(position, SMOKE, 45, 700 * zoom, 18, 0.9)
             self._add_text("BOUM !", 120, (255, 110, 80), event)
-            if event.value:
+            if event.value:  # Negative
                 del self.juices[event.value :]
         elif event.name == FRENZY:
             self.particles.burst(position, CONFETTI, 50, 800 * zoom, 10, 1.1)
@@ -245,10 +257,12 @@ class FruitView:
             if drop[2] >= 1:
                 self.juices.append(drop[3])
         self.drops = [drop for drop in self.drops if drop[2] < 1]
-        level = min(len(self.juices), GOAL)
+        self.goal += (world.goal - self.goal) * min(1.0, 3 * dt)
+        level = min(len(self.juices), world.goal)
         self.level += (level - self.level) * min(1.0, 7 * dt)
-        for trail, hand in zip(self.trails, control.hands + [control.mouse]):
-            if hand.visible:
+        hands = self._index_hands(control)
+        for trail, hand in zip(self.trails, hands):
+            if hand is not None and hand.visible:
                 if hand.previous is None:
                     trail.clear()
                 trail.append((self.time, *(hand.position * self.zoom)))
@@ -260,11 +274,19 @@ class FruitView:
         self.wall.blit(self.clean_wall, area, area)
         self.strip = (self.strip + 1) % NUM_STRIPS
 
+    def _index_hands(self, control: HandsControl) -> list:
+        """Same order as the colors. None when a player is missing"""
+        hands = [None] * 4 + [control.mouse]
+        for player in control.players:
+            hands[2 * player.index : 2 * player.index + 2] = player.hands
+        return hands
+
     def draw(self, world: FruitWorld, control: HandsControl) -> None:
         screen, zoom = self.screen, self.zoom
         screen.blit(self.wall, (0, 0))
         if not world.over:
-            self._draw_player(control)
+            for player in control.players:
+                self._draw_player(player)
         for half in self.halves:
             sprite = self.half_sprites[half.kind][half.side]
             sprite.draw(screen, half.x * zoom, half.y * zoom, half.angle)
@@ -286,9 +308,9 @@ class FruitView:
             self._draw_flash(x, y, angle, remaining / 0.14)
         self._draw_hands(control)
 
-    def _draw_player(self, control: HandsControl) -> None:
+    def _draw_player(self, player: Player) -> None:
         """Shadow on the wall: the player understands that the hands are followed"""
-        joints = {index: p * self.zoom for index, p in control.joints.items()}
+        joints = {index: p * self.zoom for index, p in player.joints.items()}
         width = round(44 * self.zoom)
 
         def limb(start, end):
@@ -309,17 +331,18 @@ class FruitView:
                 # The height is stretched on the screen: bring the head closer
                 head = center + (joints[NOSE] - center) * 0.55
                 limb(center, head)
-                self._draw_head(head, (joints[NOSE] - center).x)
+                lean = (joints[NOSE] - center).x
+                self._draw_head(head, lean, HEADBANDS[player.index])
         for side in (0, 1):
             points = [joints.get(SHOULDERS[side]), joints.get(ELBOWS[side])]
-            hand = control.hands[side]
+            hand = player.hands[side]
             points.append(hand.position * self.zoom if hand.visible else None)
             points = [point for point in points if point is not None]
             for start, end in zip(points, points[1:]):
                 limb(start, end)
 
-    def _draw_head(self, center, lean: float) -> None:
-        """Ninja with a red headband"""
+    def _draw_head(self, center, lean: float, color) -> None:
+        """Ninja with a headband"""
         zoom = self.zoom
         pygame.draw.circle(self.screen, SHADOW, center, 74 * zoom)
         x, y = center
@@ -327,10 +350,10 @@ class FruitView:
             wave = 8 * math.sin(self.time * 5 + dy)
             points = [(60, -34), (128, dy - 34 + wave), (118, dy - 10 + wave)]
             points = [(x + px * zoom, y + py * zoom) for px, py in points]
-            pygame.draw.polygon(self.screen, HEADBAND, points)
+            pygame.draw.polygon(self.screen, color, points)
         band = pygame.Rect(0, 0, 138 * zoom, 24 * zoom)
         band.center = (x, y - 34 * zoom)
-        pygame.draw.rect(self.screen, HEADBAND, band, border_radius=round(8 * zoom))
+        pygame.draw.rect(self.screen, color, band, border_radius=round(8 * zoom))
         look = min(max(lean * 0.2, -14 * zoom), 14 * zoom)
         for side in (-1, 1):
             eye = pygame.Rect(0, 0, 26 * zoom, 30 * zoom)
@@ -344,9 +367,10 @@ class FruitView:
             points = [pygame.Vector2(x, y) for _, x, y in trail]
             for width, color in ((21, HAND_COLORS[index]), (10, WHITE)):
                 self._draw_blade(points, width * self.zoom, color)
-        hands = control.hands + [control.mouse]
-        for hand, glow, color in zip(hands, self.glow, HAND_COLORS):
-            if hand.visible:
+        for hand, glow, color in zip(
+            self._index_hands(control), self.glow, HAND_COLORS
+        ):
+            if hand is not None and hand.visible:
                 center = hand.position * self.zoom
                 self.screen.blit(glow, glow.get_rect(center=center))
                 pygame.draw.circle(self.screen, color, center, 21 * self.zoom)
@@ -390,7 +414,7 @@ class FruitView:
         )
         if self.level > 0.3:
             count = math.ceil(self.level)
-            unit = 0.94 * inside.height / GOAL
+            unit = 0.94 * inside.height / self.goal
             # Mix the colors of the neighbors: layers of a cocktail
             for index in range(count):
                 near = self.juices[max(0, index - 7) : index + 8]
@@ -426,7 +450,7 @@ class FruitView:
                 pygame.draw.circle(self.screen, color, point, 13 * zoom)
         if not world.won:  # Replaced by a bigger one
             self.draw_glass(glass)
-            text = f"{min(world.points, GOAL)}/{GOAL}"
+            text = f"{min(world.points, world.goal)}/{world.goal}"
             self._text(text, 54, WHITE, (glass.x, 262 * zoom))
         if world.started:
             hurry = world.time_left < 10 and not world.over
@@ -442,6 +466,25 @@ class FruitView:
             force = 22 * zoom * self.shake
             x, y = (round(random.uniform(-force, force)) for _ in range(2))
             self.screen.scroll(x, y)
+
+    def draw_contributions(self, world: FruitWorld, y: float) -> None:
+        """Number of fruits. Two players: 30 + 25 = 55, as they win together"""
+        zoom = self.zoom
+        if 0 in world.contributions:
+            text = f"{world.sliced} fruits tranchés"
+            self._text(text, 76, WHITE, (self.width / 2, y))
+            return
+        first, second = world.contributions
+        light = [tuple(c + (255 - c) // 3 for c in color) for color in HEADBANDS]
+        parts = [(str(first), light[0]), ("+", WHITE), (str(second), light[1])]
+        parts.append((f"= {world.sliced} fruits !", WHITE))
+        images = [render_text(text, round(84 * zoom), color) for text, color in parts]
+        space = 16 * zoom
+        width = sum(image.get_width() for image in images) + 3 * space
+        x = (self.width - width) / 2
+        for image in images:
+            self.screen.blit(image, image.get_rect(midleft=(x, y)))
+            x += image.get_width() + space
 
     def draw_message(self, text: str) -> None:
         """Below the player, to see the hands"""
@@ -481,17 +524,15 @@ def play_event(event: Event) -> Optional[str]:
 
 def draw_end(view: FruitView, world: FruitWorld) -> None:
     screen, zoom = view.screen, view.zoom
-    fruits = f"{world.sliced} fruits tranchés"
     if world.won:
         view.draw_glass((view.width / 2, 0.69 * view.height), 2.2)
         draw_victory(screen, count_stars(world.time_left), "")
-        center = view.width / 2, 0.47 * view.height
-        view._text(fruits, 76, (255, 255, 255), center)
+        view.draw_contributions(world, 0.47 * view.height)
     else:
         draw_banner(screen, "TEMPS\nÉCOULÉ !", round(130 * zoom))
-        center = view.width / 2, 0.47 * view.height
-        view._text(fruits, 76, (255, 255, 255), center)
-        view._text("BRAVO !", 120, (255, 220, 70), (center[0], 0.56 * view.height))
+        view.draw_contributions(world, 0.47 * view.height)
+        center = view.width / 2, 0.57 * view.height
+        view._text("BRAVO !", 120, (255, 220, 70), center)
 
 
 def choose_hint(world: FruitWorld, control: HandsControl) -> Optional[str]:
@@ -501,6 +542,8 @@ def choose_hint(world: FruitWorld, control: HandsControl) -> Optional[str]:
     if not control.hands_visible:
         return "MONTRE\nTES MAINS !"
     if not world.started:
+        if len(control.players) > 1:
+            return "TRANCHEZ\nLA PASTÈQUE !"
         return "TRANCHE\nLA PASTÈQUE !"
     return None
 
@@ -547,10 +590,16 @@ def launch_fruit_ninja(
             if KEYBOARD in controller and pygame.mouse.get_pressed()[0]:
                 mouse = pygame.Vector2(pygame.mouse.get_pos()) / view.zoom
             control.update(dt, mouse)
+            if len(control.players) > world.num_players and not world.over:
+                message, message_time = "2 NINJAS !", MESSAGE_DURATION
+                play_sound("combo")
+            world.set_num_players(len(control.players))
             playing = control.player_visible and control.hands_visible
             for event in world.update(dt, control.segments, playing):
                 view.handle(event)
                 new_message = play_event(event)
+                if event.name == START and len(control.players) > 1:
+                    new_message = "REMPLISSEZ\nLE VERRE !"
                 if new_message:
                     message, message_time = new_message, MESSAGE_DURATION
             view.update(world, control, dt)
@@ -574,12 +623,17 @@ def launch_fruit_ninja(
                 context[WIN] = world.won
         elif hint:
             view.draw_message(hint)
+            if control.player_visible and len(control.players) == 1:
+                center = view.width / 2, 0.88 * view.height
+                view._text("À 2, c'est encore mieux !", 56, WHITE, center)
         elif message_time > 0:
             message_time -= dt
             view.draw_message(message)
-        if debug and control.keypoints is not None:
-            wrists = " ".join(f"{control.keypoints[i][2]:.2f}" for i in (7, 8, 9, 10))
-            text = f"elbows, wrists: {wrists} every {control.interval:.2f} s"
+        if debug and control.people is not None:
+            ages = " ".join(f"{player.age:.1f}" for player in control.players)
+            hands = sum(hand.visible for hand in control.hands)
+            text = f"players seen {ages} s ago, {hands} hands, "
+            text += f"every {control.interval:.2f} s"
             image = get_font(32).render(text, True, WHITE)
             screen.blit(image, (10, view.height - 40))
 

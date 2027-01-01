@@ -43,6 +43,7 @@ class PiCameraController(CameraController):
         # (17, 3) array: x, y, confidence. Set by the callback, which may run as soon as
         # the camera is started
         self.last_keypoints: Optional[np.ndarray] = None
+        self.last_people = []  # Everybody, for the games with several players
         self.player_selector = PlayerSelector()
 
         self.imx500 = IMX500(MODEL_PATH)
@@ -88,6 +89,7 @@ class PiCameraController(CameraController):
         index = self.player_selector.select(positions, time.monotonic())
         if index is not None:
             self.last_keypoints = people[index]
+        self.last_people = people  # After last_keypoints, which is one of them
 
     def get_frame(self) -> Optional[np.ndarray]:
         """Frames are only needed for display."""
