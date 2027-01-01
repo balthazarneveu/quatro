@@ -70,6 +70,7 @@ from quatro.sound.sound import (
     stop_all_sounds,
     toggle_audio,
 )
+from quatro.sound.voice import voice
 from quatro.system.input_handler import KeyDebouncer
 from quatro.system.performance_tracker import PerformanceTracker
 from quatro.system.quit import handle_quit
@@ -405,8 +406,10 @@ def launch_running_bunny(
     context = {WIN: False, SCORE: 0}
     screen = init_screen(resolution)
     toggle_audio(audio)
+    voice.reset("chill_music")
     draw_background_from_asset(screen, "night_wheat_field")
-    countdown = Countdown(screen, create_picture_lights(screen, [create_carrot()] * 3))
+    lights = create_picture_lights(screen, [create_carrot()] * 3)
+    countdown = Countdown(screen, lights, goal="bunny")
     draw_loading(screen, countdown.lights)
     preload_sounds("beep", "booing", "bounce", "win", "shimmer_win")
     preload_sounds(*COUNTDOWN_SOUNDS)
@@ -440,6 +443,7 @@ def launch_running_bunny(
         if not pause:
             WheatRow.time += dt
             particles.update(dt)
+            voice.update(dt)
             countdown.update(dt)
         waiting = countdown.running
         for track in moving_tracks + moving_elements:
@@ -487,6 +491,7 @@ def launch_running_bunny(
         # Win event: the bunny runs away
         if score >= max_score and not winning:
             winning = True
+            voice.say("win", now=True)
             play_sound("shimmer_win")
             moving_elements = []
             for track in moving_tracks:

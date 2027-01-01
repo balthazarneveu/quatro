@@ -50,6 +50,7 @@ from quatro.sound.sound import (
     stop_all_sounds,
     toggle_audio,
 )
+from quatro.sound.voice import voice
 from quatro.system.input_handler import KeyDebouncer
 from quatro.system.performance_tracker import PerformanceTracker
 from quatro.system.quit import handle_quit
@@ -463,6 +464,7 @@ def handle_events(events, race: Race, view: RoadView) -> Optional[str]:
         elif event == TURBO:
             play_sound("win")
             message = "TURBO !"
+            voice.say("turbo", now=True)
         elif event == CRASH:
             play_sound("rock_hits_lion")
             view.particles.burst(position, SMOKE, 40, 600 * view.zoom, 12, 0.9)
@@ -472,8 +474,10 @@ def handle_events(events, race: Race, view: RoadView) -> Optional[str]:
             view.particles.burst(position, CONFETTI, 50, 700 * view.zoom, 10, 1.0)
         elif event == FINISH:
             play_sound("shimmer_win")
+            voice.say("win", now=True)
         elif event == TIME_OUT:
             play_sound("booing")
+            voice.say("time_out", now=True)
     return message
 
 
@@ -489,8 +493,9 @@ def launch_moto_race(
     context = {WIN: False, SCORE: 0}
     screen = init_screen(resolution)
     toggle_audio(audio)
+    voice.reset("groovy_shake")
     screen.fill((54, 146, 230))
-    countdown = Countdown(screen, create_traffic_light(screen))
+    countdown = Countdown(screen, create_traffic_light(screen), goal="moto")
     draw_loading(screen, countdown.lights)
     view = RoadView(screen)
     preload_sounds("beep", "win", "rock_hits_lion", "booing", "shimmer_win")
@@ -519,6 +524,11 @@ def launch_moto_race(
         if not pause:
             control.update(dt, keys if KEYBOARD in controller else None)
             playing = control.started and control.player_visible
+            voice.update(dt)
+            if not playing and not race.over:
+                voice.remind("where")
+            elif countdown.running and not control.ready:
+                voice.remind("hold_handlebars")
             countdown.update(dt, playing, control.ready)
             racing = playing and not countdown.running
             new_message = handle_events(

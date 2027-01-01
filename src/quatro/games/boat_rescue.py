@@ -48,6 +48,7 @@ from quatro.sound.sound import (
     stop_all_sounds,
     toggle_audio,
 )
+from quatro.sound.voice import voice
 from quatro.system.input_handler import KeyDebouncer
 from quatro.system.performance_tracker import PerformanceTracker
 from quatro.system.quit import handle_quit
@@ -367,11 +368,13 @@ def launch_boat_rescue(
     context = {WIN: False, SCORE: 0}
     screen = init_screen(resolution)
     toggle_audio(audio)
+    voice.reset("chill_music")
     view = SeaView(screen)
     screen.blit(view.sky, (0, 0))
     screen.blit(view.sea, (0, view.horizon))
     buoys = [sea_sprites.create_buoy(color) for color in BUOY_COLORS]
-    countdown = Countdown(screen, create_picture_lights(screen, buoys))
+    lights = create_picture_lights(screen, buoys)
+    countdown = Countdown(screen, lights, goal="boat")
     draw_loading(screen, countdown.lights)
     preload_sounds("beep", "win", "booing", "bounce", "shimmer_win")
     preload_sounds(*COUNTDOWN_SOUNDS)
@@ -400,6 +403,11 @@ def launch_boat_rescue(
             control.update(dt, keys if KEYBOARD in controller else None)
             steering = 0.0 if world.finished else control.steering
             playing = control.started and control.player_visible
+            voice.update(dt)
+            if not playing and not world.finished:
+                voice.remind("where")
+            elif countdown.running and not control.ready:
+                voice.remind("stand_straight")
             countdown.update(dt, playing, control.ready)
             sailing = playing and not countdown.running and not world.finished
             handle_events(world.update(dt, steering, sailing), world, view)
@@ -415,6 +423,7 @@ def launch_boat_rescue(
         elif world.finished:
             if win_time == 0:
                 play_sound("shimmer_win")
+                voice.say("win", now=True)
             win_time += dt
             draw_victory(screen, count_stars(world.time), format_time(world.time))
             if random.random() < 8 * dt:

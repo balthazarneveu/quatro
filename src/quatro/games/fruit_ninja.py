@@ -49,6 +49,7 @@ from quatro.sound.sound import (
     stop_all_sounds,
     toggle_audio,
 )
+from quatro.sound.voice import voice
 from quatro.system.input_handler import KeyDebouncer
 from quatro.system.performance_tracker import PerformanceTracker
 from quatro.system.quit import handle_quit
@@ -504,14 +505,17 @@ def play_event(event: Event) -> Optional[str]:
         play_sound("explosion")
     elif event.name == FRENZY:
         play_sound("win")
+        voice.say("fruit_rain")
         return "PLUIE\nDE FRUITS !"
     elif event.name == START:
         play_sound("win")
         return "REMPLIS\nLE VERRE !"
     elif event.name == WON:
         play_sound("shimmer_win")
+        voice.say("win", now=True)
     elif event.name == TIME_OUT:
         play_sound("combo")  # No booing: it was still fun
+        voice.say("time_out", now=True)
     return None
 
 
@@ -541,6 +545,20 @@ def choose_hint(world: FruitWorld, control: HandsControl) -> Optional[str]:
     return None
 
 
+def choose_reminder(world: FruitWorld, control: HandsControl) -> Optional[str]:
+    """Same as the hint, but spoken"""
+    if world.over:
+        return None
+    if not control.player_visible:
+        return "where"
+    if not control.hands_visible:
+        return "show_hands"
+    if not world.started:
+        duo = len(control.players) > 1
+        return "slice_watermelon_duo" if duo else "slice_watermelon"
+    return None
+
+
 def create_fruit_lights(screen: pygame.Surface) -> Lights:
     """Fruits sliced one after the other"""
     sliced = []
@@ -567,8 +585,10 @@ def launch_fruit_ninja(
     context = {WIN: False, SCORE: 0}
     screen = init_screen(resolution)
     toggle_audio(audio)
+    voice.reset("groovy_shake")
     screen.fill((128, 82, 58))
-    countdown = Countdown(screen, create_fruit_lights(screen))
+    lights = create_fruit_lights(screen)
+    countdown = Countdown(screen, lights, goal="fill_glass")
     draw_loading(screen, countdown.lights)
     view = FruitView(screen)
     preload_sounds("slice_0", "slice_1", "slice_2", "combo", "explosion")
@@ -600,9 +620,14 @@ def launch_fruit_ninja(
             if len(control.players) > world.num_players and not world.over:
                 message, message_time = "2 NINJAS !", MESSAGE_DURATION
                 play_sound("combo")
+                voice.say("two_ninjas")
             world.set_num_players(len(control.players))
             playing = control.player_visible and control.hands_visible
             # Starts once the watermelon is sliced
+            voice.update(dt)
+            reminder = choose_reminder(world, control)
+            if reminder:
+                voice.remind(reminder)
             countdown.update(dt, playing and world.started)
             playing = playing and not countdown.running
             for event in world.update(dt, control.segments, playing):

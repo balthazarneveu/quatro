@@ -9,6 +9,7 @@ from quatro.graphics.canvas import Canvas
 from quatro.graphics.hud import draw_banner, render_text
 from quatro.graphics.particles import Particles
 from quatro.sound.sound import play_sound
+from quatro.sound.voice import voice
 
 COUNT = 3
 STEP_DURATION = 0.8  # seconds
@@ -16,6 +17,7 @@ GO_DURATION = 1.0  # "PARTEZ !" is displayed while the game has already started
 LEAVE_DURATION = 0.3  # At the end of GO_DURATION, the lights go up
 COUNT_SOUND, GO_SOUND = "count", "count_go"
 COUNTDOWN_SOUNDS = (COUNT_SOUND, GO_SOUND)
+SPOKEN = ("three", "two", "one", "go")
 DIGIT_Y, TEXT_Y = 0.465, 0.8  # Relative to the height of the screen
 
 RED, ORANGE, GREEN = (255, 62, 56), (255, 176, 36), (74, 226, 104)
@@ -202,8 +204,17 @@ class Countdown:
     """The game has to wait while it is `running`, and to draw it while it is `visible`."""
 
     def __init__(
-        self, screen: pygame.Surface, lights: Lights, go_sound: str = GO_SOUND
+        self,
+        screen: pygame.Surface,
+        lights: Lights,
+        go_sound: str = GO_SOUND,
+        goal: str = "",
     ):
+        """
+        Args:
+            goal: Name of the phrase saying what to do, when the game starts
+        """
+        self.goal = goal
         self.screen = screen
         self.go_sound = go_sound
         self.lights = lights
@@ -245,6 +256,9 @@ class Countdown:
         self.step += 1
         self.age = 0.0
         play_sound(COUNT_SOUND if self.running else self.go_sound)
+        voice.say(SPOKEN[self.step], now=True)
+        if not self.running and self.goal:
+            voice.say(self.goal)
         if not self.running:
             zoom = self.screen.get_height() / 1280
             for center in self.lights.centers:

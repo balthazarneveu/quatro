@@ -47,6 +47,7 @@ from quatro.sound.sound import (
     stop_all_sounds,
     toggle_audio,
 )
+from quatro.sound.voice import voice
 from quatro.system.input_handler import KeyDebouncer
 from quatro.system.performance_tracker import PerformanceTracker
 from quatro.system.quit import handle_quit
@@ -306,8 +307,10 @@ def launch_thirsty_lion(
     context = {WIN: False, SCORE: 0}
     screen = init_screen(resolution)
     toggle_audio(audio)
+    voice.reset("groovy_shake")
     draw_background_from_asset(screen, "jungle_volcano")
-    countdown = Countdown(screen, create_picture_lights(screen, [create_drop()] * 3))
+    lights = create_picture_lights(screen, [create_drop()] * 3)
+    countdown = Countdown(screen, lights, goal="lion")
     draw_loading(screen, countdown.lights)
     preload_sounds("rainfall", "rock_hits_lion", "roars", *COUNTDOWN_SOUNDS)
     key_debouncer = KeyDebouncer(cooldown_ms=200)
@@ -333,6 +336,7 @@ def launch_thirsty_lion(
         # Draw and move the world
         draw_background_from_asset(screen, "jungle_volcano")
         if not pause:
+            voice.update(dt)
             countdown.update(dt)
         waiting = countdown.running
         for track in moving_elements:
@@ -372,6 +376,7 @@ def launch_thirsty_lion(
         # Win event: the lion walks away
         if score >= max_score and not winning:
             winning = True
+            voice.say("win", now=True)
             play_sound("roars")
             moving_elements = []
             player.can_collide = False

@@ -181,6 +181,15 @@ class TrainWorld:
         return next((s for s in self.stations if s.time > 0 and not s.done), None)
 
     @property
+    def near_station(self) -> bool:
+        """The next stop is a station, not a gate"""
+        gate = self.gate
+        return gate is None or any(
+            not station.done and station.position < gate.position
+            for station in self.stations
+        )
+
+    @property
     def tolerance(self) -> float:
         ratio = (self.waiting - HELP_START) / (HELP_END - HELP_START)
         return TOLERANCE + HELP_TOLERANCE * min(max(ratio, 0.0), 1.0)

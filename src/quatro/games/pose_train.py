@@ -19,7 +19,6 @@ from quatro.games.pose_world import (
     OPEN,
     STAGE_GATES,
     STATION,
-    STATION_STOP,
     Gate,
     Pose,
     TrainWorld,
@@ -51,6 +50,7 @@ from quatro.sound.sound import (
     stop_all_sounds,
     toggle_audio,
 )
+from quatro.sound.voice import voice
 from quatro.system.input_handler import KeyDebouncer
 from quatro.system.performance_tracker import PerformanceTracker
 from quatro.system.quit import handle_quit
@@ -79,15 +79,33 @@ SKY_CHANGE = 90.0  # Distance
 WHITE, DARK, GOLD = (255, 255, 255), (40, 34, 70), (255, 214, 70)
 CONFETTI = [(255, 90, 90), (255, 210, 80), (110, 220, 140), (120, 180, 255)]
 SMOKE = [(255, 255, 255), (236, 236, 244)]
-MESSAGE_DURATION = 1.6
 END_DURATION = 8.0
 STAR_GATES = (12, 6)  # Gates opened without stopping, for 3 stars, 2 stars
-COMPLIMENTS = ("BRAVO !", "SUPER !", "GÉNIAL !")
+# Names of the spoken phrases
+COMPLIMENTS = ("bravo", "super", "great")
+SPOKEN_POSES = {
+    "L'AVION": "plane",
+    "LE Y": "y",
+    "LE CACTUS": "cactus",
+    "LA FUSÉE": "rocket",
+    "LE PINGOUIN": "penguin",
+    "LA GIRAFE": "giraffe",
+    "L'ÉPOUVANTAIL": "scarecrow",
+    "LE SOLEIL": "sun",
+    "LE SUPER-HÉROS": "hero",
+    "LA THÉIÈRE": "teapot",
+    "LE ROBOT": "robot",
+    "LE TOBOGGAN": "slide",
+    "LE CHEF": "chef",
+    "L'HORLOGE": "clock",
+    "LA DANSEUSE": "dancer",
+    "DE PROFIL": "profile",
+}
+SPOKEN_FRIENDS = ("rabbit", "crab", "fox")
 
 
 PLATFORM_DISTANCE, PLATFORM_X = 20.0, 12.5  # From the train stopped at a station
 PLATFORM_WIDTH = 13.0
-FRIENDS = ("UN LAPIN", "UN CRABE", "UN RENARD")
 FRIEND_SEATS = (-0.37, -0.12, 0.13)  # Relative to the width of the engine
 JUMP_START, JUMP_DURATION = 1.2, 1.0
 
@@ -575,7 +593,6 @@ class TrainView:
         self._draw_journey(world)
         gate = world.gate
         if gate is not None and world.station is None:
-            self._text(gate.pose.name, 104, (255, 236, 170), 0.94)
             if gate.position - world.position > 62:  # The door is still small
                 card = self.cards[gate]
                 x = self.width - 16 * zoom
@@ -621,27 +638,48 @@ def count_stars(num_perfect: int) -> int:
     return 1 + sum(num_perfect >= limit for limit in STAR_GATES)
 
 
-def choose_hint(world: TrainWorld, control: PoseControl) -> Optional[str]:
-    """What the player has to do now"""
+def choose_hint(control: PoseControl, world: TrainWorld) -> Optional[str]:
+    """Only when the camera can't see the player: for the adults.
+
+    The rest is shown without any text, as the children can't read yet.
+    """
     if not control.player_visible:
         return "OÙ ES-TU ?"
-    if world.station:
-        if world.station.time < JUMP_START + JUMP_DURATION:
-            return f"{FRIENDS[world.stage]}\nMONTE !"
-        if world.station.time < STATION_STOP - 0.8:
-            return "REPOSE\nTES BRAS"
-        return "EN ROUTE !"
-    if world.gate and world.gate.long and world.matching:
-        return "INSPIRE..." if world.progress < 0.5 else "SOUFFLE..."
-    if world.waiting > 2 and not world.matching:
-        if world.gate.pose.profile:
-            return "TOURNE-TOI !"
-        if not control.arms_visible:
-            return "MONTRE\nTES BRAS !"
-        if world.gate.long and world.progress > 0:
-            return "TIENS\nLA POSE !"
-        return "FAIS COMME\nLE DESSIN !"
+    if world.waiting > 2 and not (control.arms_visible or world.gate.pose.profile):
+        return "MONTRE\nTES BRAS !"
     return None
+
+
+class Guide:
+    """Says what to do, if the voice is enabled"""
+
+    def __init__(self):
+        self.gate: Optional[Gate] = None  # Already announced
+        self.breath = ""
+
+    def update(self, world: TrainWorld, control: PoseControl, playing: bool) -> None:
+        """playing: False during the countdown, or without a player"""
+        if world.arrived:
+            return
+        if not control.player_visible:
+            voice.remind("where")
+            return
+        if not playing or world.near_station:
+            return
+        gate = world.gate
+        pose = SPOKEN_POSES[gate.pose.name]
+        if gate is not self.gate:
+            self.gate, self.breath = gate, ""
+            voice.say(pose)
+        elif gate.long and world.matching:
+            breath = "inhale" if world.progress < 0.5 else "exhale"
+            if breath != self.breath:
+                self.breath = breath
+                voice.say(breath, now=True)
+        elif world.waiting > 2 and not (control.arms_visible or gate.pose.profile):
+            voice.remind("show_arms")
+        elif world.waiting > 3 and not world.matching:
+            voice.remind(pose, every=7)
 
 
 def launch_pose_train(
@@ -656,12 +694,14 @@ def launch_pose_train(
     context = {WIN: False, SCORE: 0}
     screen = init_screen(resolution)
     toggle_audio(audio)
+    voice.reset("chill_music")
     screen.fill((92, 170, 220))
     lights = create_railway_signal(screen)
-    countdown = Countdown(screen, lights, go_sound="whistle")
+    countdown = Countdown(screen, lights, go_sound="whistle", goal="same_pose")
     draw_loading(screen, lights)
     world = TrainWorld()
     view = TrainView(screen, world)
+    guide = Guide()
     preload_sounds("whistle", "win", "combo", "shimmer_win", *COUNTDOWN_SOUNDS)
     body_control = create_camera_controller() if WEBCAM in controller else None
     control = PoseControl(body_control)
@@ -669,7 +709,6 @@ def launch_pose_train(
     key_debouncer = KeyDebouncer(cooldown_ms=200)
     clock = pygame.time.Clock()
     dt = 0.0
-    message, message_time = "FAIS LA MÊME\nPOSE !", 4.0
     end_time = 0.0
     pause = False
     running = True
@@ -688,37 +727,38 @@ def launch_pose_train(
             playing = control.player_visible or cheat
             countdown.update(dt, playing)
             playing = playing and not countdown.running
+            voice.update(dt)
             for event in world.update(dt, control.pose, playing, cheat):
                 if event in (OPEN, HELPED):
                     view.celebrate(gate)
                     play_sound("combo" if gate.perfect else "win")
-                    message = random.choice(COMPLIMENTS)
+                    spoken = random.choice(COMPLIMENTS)
                     if gate.perfect:
-                        message = "PARFAIT !"
+                        spoken = "perfect"
                     elif event == HELPED:
-                        message = "ON CONTINUE !"
-                    message_time = MESSAGE_DURATION
+                        spoken = "continue"
+                    voice.say(spoken, now=True)
                 elif event == STATION:
-                    message_time = 0.0
                     play_sound("shimmer_win")
+                    voice.say(SPOKEN_FRIENDS[world.stage], "rest", now=True)
                 elif event == DEPARTURE:
                     play_sound("whistle")
+                    voice.say("departure")
                 elif event == ARRIVED:
                     play_sound("whistle")
                     play_sound("shimmer_win")
+                    voice.say("arrival", now=True)
+            guide.update(world, control, playing)
             view.update(world, control.pose, dt)
 
         view.draw(world, control.pose)
         view.draw_hud(world)
-        size = round(104 * view.zoom)
-        hint = choose_hint(world, control)
+        hint = choose_hint(control, world)
         if pause:
             draw_banner(screen, "PAUSE")
         elif world.arrived:
             end_time += dt
-            text = f"{world.num_perfect} parfaits !" if world.num_perfect > 1 else ""
             draw_victory(screen, count_stars(world.num_perfect), "")
-            view.draw_hint(text)  # Visible on the night sky
             if random.random() < 8 * dt:
                 position = (
                     random.uniform(0.1, 0.9) * view.width,
@@ -732,9 +772,6 @@ def launch_pose_train(
             countdown.draw(hint or "")
         elif hint:
             view.draw_hint(hint)
-        elif message_time > 0:
-            message_time -= dt
-            draw_banner(screen, message, size)
         if debug:
             angles = []
             for side, arm in enumerate(control.pose.arms):

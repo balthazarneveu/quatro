@@ -20,6 +20,9 @@ Move in front of the camera (Raspberry Pi AI camera or webcam), or use the arrow
   go through. A day trip of about 3 minutes: 20 gates, 4 landscapes, and a friend gets on at each station.
   Without a camera: hold the space bar.
 
+Add `--voice` to hear the instructions in French, for the children who can't read yet: see `script/create_voice.py`. The voice was
+trained on the [SIWIS database](https://datashare.is.ed.ac.uk/handle/10283/2353) (CC BY 4.0).
+
 ## Steering with a marker
 For the boat and the motorcycle, print [the markers](docs/marker.pdf) (`script/create_marker.py`),
 cut one out **with its white border**, and glue it on a stick, a plate or a toy steering wheel.
