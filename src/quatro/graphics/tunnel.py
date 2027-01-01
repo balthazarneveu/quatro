@@ -167,7 +167,8 @@ class Companion:
     def __init__(self, size: Sequence[int]):
         self.width, self.height = size
         self.zoom = self.height / 1280
-        self.position = pygame.Vector2(self.width / 2, 1.15 * self.height)
+        # Immediately visible: starting the camera may freeze the first image
+        self.position = pygame.Vector2(self.width / 2, 0.8 * self.height)
         self.time = 0.0
 
     def update(self, dt: float, target: Sequence[float]) -> None:
