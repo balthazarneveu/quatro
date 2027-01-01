@@ -3,7 +3,7 @@
 import math
 import random
 from functools import lru_cache
-from typing import List, Optional, Sequence, Tuple
+from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 import pygame
 
@@ -13,9 +13,13 @@ from quatro.control.properties import KEYBOARD, WEBCAM
 from quatro.games.common import DEFAULT_GAME_CONFIG, SCORE, WIN
 from quatro.games.pose_world import (
     ARRIVED,
+    DEPARTURE,
     HELPED,
     MATCH_DISTANCE,
     OPEN,
+    STAGE_GATES,
+    STATION,
+    STATION_STOP,
     Gate,
     Pose,
     TrainWorld,
@@ -61,17 +65,74 @@ DOOR_COLORS = (
     (90, 170, 230),
     (186, 128, 220),
 )
-HAZE = (222, 238, 220)
-GRASS = ((126, 196, 98), (116, 186, 90))
 BALLAST, SLEEPER, RAIL = (186, 170, 150), (128, 88, 62), (96, 102, 124)
 GOOD, WRONG, UNKNOWN = (110, 230, 120), (255, 170, 70), (150, 156, 190)
+LONG_DOOR = (255, 206, 70)  # Golden doors: hold the pose for longer
+NIGHT = (34, 30, 84)
+SKY_CHANGE = 90.0  # Distance
 WHITE, DARK, GOLD = (255, 255, 255), (40, 34, 70), (255, 214, 70)
 CONFETTI = [(255, 90, 90), (255, 210, 80), (110, 220, 140), (120, 180, 255)]
 SMOKE = [(255, 255, 255), (236, 236, 244)]
 MESSAGE_DURATION = 1.6
 END_DURATION = 8.0
-STAR_GATES = (6, 3)  # Gates opened without stopping, for 3 stars, 2 stars
+STAR_GATES = (12, 6)  # Gates opened without stopping, for 3 stars, 2 stars
 COMPLIMENTS = ("BRAVO !", "SUPER !", "GÉNIAL !")
+
+
+PLATFORM_DISTANCE, PLATFORM_X = 20.0, 12.5  # From the train stopped at a station
+PLATFORM_WIDTH = 13.0
+FRIENDS = ("UN LAPIN", "UN CRABE", "UN RENARD")
+FRIEND_SEATS = (-0.37, -0.12, 0.13)  # Relative to the width of the engine
+JUMP_START, JUMP_DURATION = 1.2, 1.0
+
+
+class Theme(NamedTuple):
+    """Landscape of a stage"""
+
+    sky: str
+    ground: Tuple[Tuple[int, int, int], Tuple[int, int, int]]
+    haze: Tuple[int, int, int]
+    scenery: Tuple[str, ...]  # "" = nothing
+    night: bool = False
+
+
+# A whole day, from the morning to the night
+THEMES = (
+    Theme(
+        "forest",
+        ((126, 196, 98), (116, 186, 90)),
+        (222, 238, 220),
+        ("pine", "pine", "tree", "tree", "sheep", "house", ""),
+    ),
+    Theme(
+        "beach",
+        ((246, 224, 164), (238, 214, 150)),
+        (206, 236, 246),
+        ("palm", "palm", "palm", "parasol", "parasol", "house", ""),
+    ),
+    Theme(
+        "desert",
+        ((236, 164, 106), (226, 152, 96)),
+        (255, 222, 160),
+        ("cactus", "cactus", "cactus", "rock", "rock", ""),
+    ),
+    Theme(
+        "city",
+        ((66, 74, 128), (60, 66, 118)),
+        (84, 52, 118),
+        ("pine", "pine", "building", "building", "lamp", "lamp", "house"),
+        night=True,
+    ),
+)
+# Distance from the railway, 28 to 62 by default
+DISTANCES = {
+    "sheep": (13, 30),
+    "house": (34, 50),
+    "parasol": (16, 34),
+    "rock": (16, 44),
+    "lamp": (13, 15),
+    "building": (38, 64),
+}
 
 
 def mix(color, other, ratio: float) -> Tuple[int, int, int]:
@@ -79,17 +140,13 @@ def mix(color, other, ratio: float) -> Tuple[int, int, int]:
 
 
 @lru_cache(maxsize=None)
-def choose_scenery(index: int) -> list:
+def choose_scenery(index: int, theme: Theme) -> list:
     """Elements on both sides of the railway: (position, name, x)"""
     rng = random.Random(index)
     items = []
     for side in (-1, 1):
-        name = rng.choice(("pine", "pine", "tree", "tree", "sheep", "house", ""))
-        distance = rng.uniform(28, 62)
-        if name == "sheep":
-            distance = rng.uniform(13, 30)
-        elif name == "house":
-            distance = rng.uniform(34, 50)
+        name = rng.choice(theme.scenery)
+        distance = rng.uniform(*DISTANCES.get(name, (28, 62)))
         if name:
             items.append((index * 14.0 + rng.uniform(0, 12), name, side * distance))
     return items
@@ -112,36 +169,55 @@ class TrainView:
         self.next_smoke = 0.0
         # Displayed arms of the player: follow the camera smoothly
         self.arms = [[get_direction(20, side)] * 2 for side in (0, 1)]
+        # Blending between the landscapes of two stages
+        self.theme, self.next_theme, self.blend = THEMES[0], THEMES[0], 0.0
+        self.haze = THEMES[0].haze
+        self.limits = [station.position for station in world.stations]
         self._load(world)
 
     def _load(self, world: TrainWorld) -> None:
         size = 2 * self.width, int(self.horizon + 40 * self.zoom)
-        self.sky = road_sprites.create_sky("forest", *size)
+        self.skies = {t: road_sprites.create_sky(t.sky, *size) for t in THEMES}
         images = {
             "pine": (road_sprites.create_pine(), 15.0),
             "tree": (road_sprites.create_tree(), 17.0),
             "sheep": (train_sprites.create_sheep(), 9.0),
             "house": (train_sprites.create_house(), 24.0),
-            "station": (road_sprites.create_gate("ARRIVÉE", (232, 70, 80)), 44.0),
+            "palm": (road_sprites.create_palm(), 15.0),
+            "parasol": (road_sprites.create_parasol(), 11.0),
+            "cactus": (road_sprites.create_cactus(), 10.0),
+            "rock": (road_sprites.create_rock(), 9.0),
+            "lamp": (road_sprites.create_lamp(), 7.0),
+            "building": (road_sprites.create_building(1), 20.0),
+            "platform": (train_sprites.create_platform(), PLATFORM_WIDTH),
+            "arrival": (road_sprites.create_gate("ARRIVÉE", (232, 70, 80)), 44.0),
         }
-        self.sprites = {}
-        for name, (image, width) in images.items():
-            sprite = DepthSprite(image, width, cache_size=130, fog_color=HAZE)
-            self.sprites[name] = sprite
-            sprite.preload(
-                self.focal / 250, min(self.focal / 28, 22 * self.zoom), self.focal
-            )
+        self.sprites: Dict[Tuple[Theme, str], DepthSprite] = {}
+        for theme in THEMES:
+            names = sorted(set(theme.scenery) - {""})
+            names.append("arrival" if theme is THEMES[-1] else "platform")
+            for name in names:
+                pygame.event.pump()
+                image, width = images[name]
+                if theme.night and name in ("pine", "house"):
+                    image = train_sprites.darken(image)
+                sprite = DepthSprite(image, width, cache_size=130, fog_color=theme.haze)
+                self.sprites[theme, name] = sprite
+                nearest = min(self.focal / 28, 22 * self.zoom)
+                sprite.preload(self.focal / 250, nearest, self.focal)
         self.doors, self.cards = {}, {}
         for index, gate in enumerate(world.gates):
             pygame.event.pump()
             color = DOOR_COLORS[index % len(DOOR_COLORS)]
+            if gate.long:
+                color = LONG_DOOR
             shape = get_directions(gate.pose), gate.pose.profile, color
             # Each door is big and used once: no need to keep all the sizes
             self.doors[gate] = DepthSprite(
                 train_sprites.create_door(*shape),
                 DOOR_WIDTH,
                 cache_size=3,
-                fog_color=HAZE,
+                fog_color=self.get_theme(gate.position).haze,
             )
             self.cards[gate] = train_sprites.create_card(*shape, round(190 * self.zoom))
         # The figures and the bear have the same proportions
@@ -157,6 +233,18 @@ class TrainView:
             )
             for profile in (False, True)
         }
+
+        self.friends = [
+            pygame.transform.rotozoom(image, 0, 0.74 * self.zoom)
+            for image in (
+                train_sprites.create_rabbit(),
+                train_sprites.create_crab(),
+                train_sprites.create_fox(),
+            )
+        ]
+
+    def get_theme(self, position: float) -> Theme:
+        return THEMES[sum(position > limit for limit in self.limits)]
 
     # Shape of the railway: seen from a point, only the changes of direction matter
     @staticmethod
@@ -185,6 +273,14 @@ class TrainView:
     def update(self, world: TrainWorld, pose: BodyPose, dt: float) -> None:
         self.time += dt
         self.camera = world.position - TRAIN_Z
+        # The sky changes when the train leaves a station
+        self.next_theme = self.get_theme(world.position)
+        self.theme = self.get_theme(world.position - SKY_CHANGE)
+        self.blend = 0.0
+        if self.theme is not self.next_theme:
+            start = self.limits[THEMES.index(self.theme)]
+            self.blend = (world.position - start) / SKY_CHANGE
+        self.haze = mix(self.theme.haze, self.next_theme.haze, self.blend)
         self.particles.update(dt)
         for side, arm in enumerate(pose.arms):
             upper = arm.upper if arm.upper is not None else get_direction(20, side)
@@ -219,16 +315,22 @@ class TrainView:
         for gate in world.gates:
             if 3 < gate.position - self.camera < SEGMENT * NUM_SEGMENTS:
                 items.append((gate.position, gate, 0.0))
-        items.append((world.end - 30, "station", 0.0))
+        for station in world.stations:
+            position = station.position + PLATFORM_DISTANCE
+            items.append((position, "platform", PLATFORM_X))
+        items.append((world.end - 30, "arrival", 0.0))
         for position, item, x in sorted(items, key=lambda i: -i[0]):
             distance = position - self.camera
             if distance > SEGMENT * NUM_SEGMENTS:
                 continue
             if isinstance(item, Gate):
                 self._draw_gate(item, world, pose)
-            elif distance > 26:
+            elif distance > (15 if item == "platform" else 26):
                 left, bottom, scale = self.project(position, x)
-                sprite = self.sprites[item]
+                theme = self.get_theme(position)
+                if item == "platform":  # Just after the limit
+                    theme = THEMES[THEMES.index(theme) - 1]
+                sprite = self.sprites[theme, item]
                 half = sprite.image.get_width() / sprite.resolution * scale / 2
                 if left + half > 0 and left - half < self.width:
                     image = sprite.get(scale, self.focal)
@@ -240,12 +342,20 @@ class TrainView:
     def _draw_landscape(self) -> None:
         screen = self.screen
         direction = math.cos(self.camera / 115.0) * 42.0 / 115.0
-        x = int(-direction * 600 * self.zoom) % self.sky.get_width()
-        for left in (x - self.sky.get_width(), x):
-            if left < self.width:
-                screen.blit(self.sky, (left, 0))
+        for theme, alpha in ((self.theme, 1.0), (self.next_theme, self.blend)):
+            if alpha <= 0:
+                continue
+            sky = self.skies[theme]
+            sky.set_alpha(None if alpha >= 1 else round(255 * alpha))
+            x = int(-direction * 600 * self.zoom) % sky.get_width()
+            for left in (x - sky.get_width(), x):
+                if left < self.width:
+                    screen.blit(sky, (left, 0))
         top = self.horizon + 20 * self.zoom
-        horizon_color = mix(GRASS[0], HAZE, fog_amount(SEGMENT * NUM_SEGMENTS))
+        haze = self.haze
+        horizon = self.camera + SEGMENT * NUM_SEGMENTS
+        ground = self.get_theme(horizon).ground[0]
+        horizon_color = mix(ground, haze, fog_amount(SEGMENT * NUM_SEGMENTS))
         screen.fill(horizon_color, (0, top, self.width, self.height))
         base = math.floor(self.camera / SEGMENT) + 1
         limits = [self.project((base + n) * SEGMENT) for n in range(NUM_SEGMENTS + 1)]
@@ -256,7 +366,9 @@ class TrainView:
             if y2 >= y1:
                 continue
             fog = fog_amount(n * SEGMENT)
-            color = mix(GRASS[(base + n) // 3 % 2], HAZE, fog)
+            theme = self.get_theme((base + n) * SEGMENT)
+            color = mix(theme.ground[(base + n) // 3 % 2], haze, fog)
+            shade = 0.5 if theme.night else 0.0
             pygame.draw.rect(screen, color, (0, y2, self.width, y1 - y2 + 2))
 
             def strip(left, right, color, end=1.0):
@@ -268,7 +380,8 @@ class TrainView:
                     (x3 + right * scale3, y3),
                     (x3 + left * scale3, y3),
                 ]
-                pygame.draw.polygon(screen, mix(color, HAZE, fog), points)
+                color = mix(mix(color, NIGHT, shade), haze, fog)
+                pygame.draw.polygon(screen, color, points)
 
             strip(-6.5, 6.5, BALLAST)
             strip(-5.0, 5.0, SLEEPER, 0.45)
@@ -280,8 +393,16 @@ class TrainView:
         items = []
         first = math.floor(self.camera / 14)
         for index in range(first, first + 18):
-            items += choose_scenery(index)
-        return items
+            items += choose_scenery(index, self.get_theme(index * 14.0))
+        # Keep only what belongs to the landscape, away from the platforms
+        return [
+            (position, name, x)
+            for position, name, x in items
+            if (self.get_theme(position), name) in self.sprites
+            and not (
+                0 < x < 28 and any(-15 < position - limit < 45 for limit in self.limits)
+            )
+        ]
 
     def _draw_gate(self, gate: Gate, world: TrainWorld, pose: BodyPose) -> None:
         screen = self.screen
@@ -313,12 +434,12 @@ class TrainView:
                 color = (240, 90, 84) if index % 2 else (255, 250, 240)
                 top = pillar.y + index * pillar.height / 6
                 rect = (pillar.x, top, pillar.width, pillar.height / 6 + 1)
-                pygame.draw.rect(screen, mix(color, HAZE, fog), rect)
-            pygame.draw.rect(screen, mix(DARK, HAZE, fog), pillar, border)
+                pygame.draw.rect(screen, mix(color, self.haze, fog), rect)
+            pygame.draw.rect(screen, mix(DARK, self.haze, fog), pillar, border)
         radius = round(1.2 * scale)
         color = GOOD if gate.open else (255, 206, 90)
-        pygame.draw.rect(screen, mix(color, HAZE, fog), beam, border_radius=radius)
-        pygame.draw.rect(screen, mix(DARK, HAZE, fog), beam, border, radius)
+        pygame.draw.rect(screen, mix(color, self.haze, fog), beam, border_radius=radius)
+        pygame.draw.rect(screen, mix(DARK, self.haze, fog), beam, border, radius)
         if gate is world.gate and world.progress > 0:
             bar = beam.inflate(-4 * border - 1.5 * scale, -2.4 * scale)
             pygame.draw.rect(screen, DARK, bar, border_radius=radius)
@@ -387,6 +508,36 @@ class TrainView:
                 )
         self.screen.blit(bear, bear.get_rect(center=shoulders))
         self.screen.blit(self.engine, engine)
+        self._draw_friends(world, engine)
+
+    def _draw_friends(self, world: TrainWorld, engine: pygame.Rect) -> None:
+        """They wait on the platform, jump, then travel on the train"""
+        for index, (station, image) in enumerate(zip(world.stations, self.friends)):
+            seat = pygame.Vector2(
+                engine.centerx + FRIEND_SEATS[index] * engine.width,
+                engine.y + 0.4 * engine.height,
+            )
+            ratio = 1.0
+            if not station.done:
+                position = station.position + PLATFORM_DISTANCE
+                distance = position - self.camera
+                if distance > 0.6 * SEGMENT * NUM_SEGMENTS:
+                    continue
+                ratio = min(max((station.time - JUMP_START) / JUMP_DURATION, 0.0), 1.0)
+                x, y, scale = self.project(position, PLATFORM_X - 1.5)
+                start = pygame.Vector2(x, y - 2.1 * scale)
+                start_size = scale * (TRAIN_Z + PLATFORM_DISTANCE) / self.focal
+            if ratio < 1:
+                size = start_size + (1 - start_size) * ratio
+                hop = abs(math.sin(self.time * 6)) * 14 if ratio == 0 else 0
+                seat = start + (seat - start) * ratio
+                seat.y -= (hop * start_size + 900 * ratio * (1 - ratio)) * self.zoom
+                if size < 0.99:
+                    image = pygame.transform.rotozoom(image, 0, size)
+            else:
+                hop = 26 if world.arrived else 5 * min(world.speed / 20, 1.0)
+                seat.y -= abs(math.sin(self.time * 7 + index)) * hop * self.zoom
+            self.screen.blit(image, image.get_rect(midbottom=seat))
 
     def celebrate(self, gate: Gate) -> None:
         x, bottom, scale = self.project(gate.position)
@@ -396,15 +547,17 @@ class TrainView:
 
     def draw_hud(self, world: TrainWorld) -> None:
         zoom = self.zoom
-        # One star for each gate
-        step = self.width / (len(world.gates) + 1)
-        for index, gate in enumerate(world.gates):
+        # One star for each gate of the stage
+        step = self.width / (STAGE_GATES + 1)
+        first = world.stage * STAGE_GATES
+        for index, gate in enumerate(world.gates[first : first + STAGE_GATES]):
             center = pygame.Vector2((index + 1) * step, 44 * zoom)
             current = gate is world.gate
             color = (110, 130, 150)
             if gate.open:
                 color = GOLD if gate.perfect else GOOD
-            radius = (30 + 4 * math.sin(self.time * 5) if current else 24) * zoom
+            radius = 36 + 4 * math.sin(self.time * 5) if current else 30
+            radius *= 1.15 * zoom if gate.long else zoom
             points = [
                 center
                 + pygame.Vector2(0, -radius * (0.48 if k % 2 else 1)).rotate(36 * k)
@@ -413,13 +566,35 @@ class TrainView:
             pygame.draw.polygon(self.screen, color, points)
             border = WHITE if current else DARK
             pygame.draw.polygon(self.screen, border, points, max(1, round(4 * zoom)))
+        self._draw_journey(world)
         gate = world.gate
-        if gate is not None:
+        if gate is not None and world.station is None:
             self._text(gate.pose.name, 104, (255, 236, 170), 0.94)
             if gate.position - world.position > 62:  # The door is still small
                 card = self.cards[gate]
                 x = self.width - 16 * zoom
-                self.screen.blit(card, card.get_rect(topright=(x, 88 * zoom)))
+                self.screen.blit(card, card.get_rect(topright=(x, 124 * zoom)))
+
+    def _draw_journey(self, world: TrainWorld) -> None:
+        """Line with the stations, and the position of the train"""
+        zoom, y = self.zoom, 102 * self.zoom
+        left, right = 50 * zoom, self.width - 50 * zoom
+
+        def place(position: float) -> float:
+            return left + (right - left) * min(position / world.end, 1.0)
+
+        x = place(world.position)
+        for width, color, end in ((16, DARK, right), (8, WHITE, right), (8, GOLD, x)):
+            line = pygame.Rect(left, 0, end - left, max(1, round(width * zoom)))
+            line.centery = round(y)
+            pygame.draw.rect(self.screen, color, line)
+        for position in self.limits + [world.end]:
+            center = place(position), y
+            color = GOLD if world.position >= position - 1 else WHITE
+            pygame.draw.circle(self.screen, DARK, center, 15 * zoom)
+            pygame.draw.circle(self.screen, color, center, 10 * zoom)
+        pygame.draw.circle(self.screen, DARK, (x, y), 19 * zoom)
+        pygame.draw.circle(self.screen, (228, 62, 66), (x, y), 14 * zoom)
 
     def draw_hint(self, text: str) -> None:
         """At the bottom, as the door has to stay visible"""
@@ -444,11 +619,21 @@ def choose_hint(world: TrainWorld, control: PoseControl) -> Optional[str]:
     """What the player has to do now"""
     if not control.player_visible:
         return "OÙ ES-TU ?"
+    if world.station:
+        if world.station.time < JUMP_START + JUMP_DURATION:
+            return f"{FRIENDS[world.stage]}\nMONTE !"
+        if world.station.time < STATION_STOP - 0.8:
+            return "REPOSE\nTES BRAS"
+        return "EN ROUTE !"
+    if world.gate and world.gate.long and world.matching:
+        return "INSPIRE..." if world.progress < 0.5 else "SOUFFLE..."
     if world.waiting > 2 and not world.matching:
         if world.gate.pose.profile:
             return "TOURNE-TOI !"
         if not control.arms_visible:
             return "MONTRE\nTES BRAS !"
+        if world.gate.long and world.progress > 0:
+            return "TIENS\nLA POSE !"
         return "FAIS COMME\nLE DESSIN !"
     return None
 
@@ -505,6 +690,11 @@ def launch_pose_train(
                     elif event == HELPED:
                         message = "ON CONTINUE !"
                     message_time = MESSAGE_DURATION
+                elif event == STATION:
+                    message_time = 0.0
+                    play_sound("shimmer_win")
+                elif event == DEPARTURE:
+                    play_sound("whistle")
                 elif event == ARRIVED:
                     play_sound("whistle")
                     play_sound("shimmer_win")
@@ -519,7 +709,8 @@ def launch_pose_train(
         elif world.arrived:
             end_time += dt
             text = f"{world.num_perfect} parfaits !" if world.num_perfect > 1 else ""
-            draw_victory(screen, count_stars(world.num_perfect), text)
+            draw_victory(screen, count_stars(world.num_perfect), "")
+            view.draw_hint(text)  # Visible on the night sky
             if random.random() < 8 * dt:
                 position = (
                     random.uniform(0.1, 0.9) * view.width,

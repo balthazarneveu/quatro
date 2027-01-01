@@ -200,3 +200,79 @@ def create_house() -> pygame.Surface:
     canvas.line((18, 54), (78, 54), DARK, 4)
     canvas.box(48, 92, 74, 14, (255, 130, 150), 6)
     return canvas.get()
+
+
+def create_platform() -> pygame.Surface:
+    """Platform of a small station, with its clock"""
+    canvas = Canvas(300, 330)
+    canvas.box(92, 10, 14, 230, (96, 104, 140), 5)
+    canvas.ellipse(92, -104, 84, 84, (255, 206, 70))
+    canvas.ellipse(92, -104, 64, 64, (255, 252, 244), outlined=False)
+    canvas.line((92, -104), (92, -128), DARK, 5)
+    canvas.line((92, -104), (108, -96), DARK, 5)
+    canvas.box(0, 138, 284, 44, (214, 190, 160), 6)
+    canvas.box(0, 122, 284, 14, (255, 250, 240), 5)
+    return canvas.get()
+
+
+def _draw_face(canvas: Canvas, y: float, gap: float) -> None:
+    for side in (-1, 1):
+        canvas.ellipse(side * gap, y, 13, 17, DARK, outlined=False)
+        canvas.ellipse(side * gap - 2, y - 4, 5, 5, (255, 255, 255), outlined=False)
+
+
+def create_rabbit() -> pygame.Surface:
+    canvas = Canvas(130, 180)
+    white, pink = (246, 240, 236), (255, 170, 184)
+    for side in (-1, 1):
+        canvas.ellipse(side * 19, -54, 24, 62, white, -side * 8)
+        canvas.ellipse(side * 19, -52, 10, 42, pink, -side * 8, outlined=False)
+    canvas.ellipse(0, 52, 74, 66, white)
+    canvas.ellipse(0, 4, 84, 72, white)
+    _draw_face(canvas, 0, 19)
+    canvas.ellipse(0, 14, 13, 9, pink, outlined=False)
+    return canvas.get()
+
+
+def create_crab() -> pygame.Surface:
+    canvas = Canvas(170, 150)
+    red, light = (240, 98, 74), (255, 150, 120)
+    for side in (-1, 1):
+        for x in (28, 46):
+            canvas.line((side * x, 46), (side * (x + 10), 68), DARK, 9)
+        canvas.line((side * 44, 26), (side * 62, -8), DARK, 12)
+        canvas.ellipse(side * 62, -24, 36, 40, red)
+        points = [(side * 62, -20), (side * 54, -48), (side * 72, -48)]
+        canvas.polygon(points, DARK, outlined=False)
+        canvas.line((side * 18, 8), (side * 18, -24), DARK, 9)
+        canvas.ellipse(side * 18, -28, 24, 24, (255, 255, 255))
+        canvas.ellipse(side * 18, -26, 11, 13, DARK, outlined=False)
+    canvas.ellipse(0, 34, 106, 66, red)
+    canvas.ellipse(0, 18, 64, 20, light, outlined=False)
+    canvas.line((-12, 44), (12, 44), DARK, 5)
+    return canvas.get()
+
+
+def create_fox() -> pygame.Surface:
+    canvas = Canvas(150, 170)
+    orange, white = (244, 142, 62), (255, 246, 234)
+    canvas.ellipse(50, 46, 32, 62, orange, -25)
+    canvas.ellipse(58, 26, 17, 24, white, -25, outlined=False)
+    canvas.ellipse(0, 48, 70, 66, orange)
+    canvas.ellipse(0, 54, 38, 46, white, outlined=False)
+    for side in (-1, 1):
+        points = [(side * 12, -30), (side * 42, -72), (side * 46, -12)]
+        canvas.polygon(points, orange)
+    canvas.ellipse(0, -6, 94, 68, orange)
+    for side in (-1, 1):
+        canvas.ellipse(side * 22, 10, 36, 28, white, outlined=False)
+    _draw_face(canvas, -8, 22)
+    canvas.ellipse(0, 12, 15, 11, DARK, outlined=False)
+    return canvas.get()
+
+
+def darken(image: pygame.Surface, color=(120, 124, 190)) -> pygame.Surface:
+    """The same image during the night"""
+    image = image.copy()
+    image.fill((*color, 255), special_flags=pygame.BLEND_RGBA_MULT)
+    return image

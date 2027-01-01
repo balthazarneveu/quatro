@@ -11,20 +11,27 @@ from quatro.games import pose_train
 from quatro.games.common import SCORE, WIN
 from quatro.games.pose_world import (
     ARRIVED,
+    DEPARTURE,
     EASY_POSES,
     HELPED,
     NUM_GATES,
     OPEN,
     POSES,
     PROFILE,
+    SIMPLE_POSES,
+    STAGE_GATES,
+    STATION,
     STOP_DISTANCE,
     Pose,
     TrainWorld,
+    choose_poses,
     get_direction,
     pose_matches,
 )
 
-ALL_POSES = EASY_POSES + POSES + [PROFILE]
+ALL_POSES = EASY_POSES + SIMPLE_POSES + POSES + [PROFILE]
+STAGE = [OPEN] * STAGE_GATES
+JOURNEY = (STAGE + [STATION, DEPARTURE]) * 3 + STAGE + [ARRIVED]
 RELAXED = Pose("", ((8, 5), (8, 5)))
 
 
@@ -111,12 +118,21 @@ def test_moving_back_is_not_a_profile():
     assert not control.pose.profile
 
 
+def test_choice_of_the_poses():
+    for seed in range(50):
+        random.seed(seed)
+        poses = choose_poses()
+        assert len(poses) == NUM_GATES and len(set(poses)) == NUM_GATES
+        assert poses[:2] == EASY_POSES and poses.count(PROFILE) == 1
+        assert all(a.name != b.name for a, b in zip(poses, poses[1:]))
+
+
 def play(reaction, error=15, seed=0, **options):
     """Does the pose some time after the previous gate"""
     random.seed(seed)
     world, control = TrainWorld(), PoseControl(FakeBody())
     events, duration, since = [], 0.0, 0.0
-    while not world.arrived and duration < 600:
+    while not world.arrived and duration < 900:
         gate = world.gate
         pose = gate.pose if gate and since > reaction else RELAXED
         observe(control, pose, 0.1, error=error, **options)
@@ -130,14 +146,14 @@ def play(reaction, error=15, seed=0, **options):
 
 def test_quick_player_never_stops():
     world, events, duration = play(reaction=2)
-    assert events == [OPEN] * NUM_GATES + [ARRIVED]
-    assert world.num_perfect == NUM_GATES and 50 < duration < 120
+    assert events == JOURNEY
+    assert world.num_perfect == NUM_GATES and 150 < duration < 220
 
 
 def test_slow_player_arrives_too():
     world, events, duration = play(reaction=11, error=25)
-    assert events == [OPEN] * NUM_GATES + [ARRIVED]
-    assert world.num_perfect == 0 and duration < 200
+    assert events == JOURNEY
+    assert world.num_perfect == 0 and duration < 420
 
 
 def test_nobody_is_stuck():
@@ -151,7 +167,7 @@ def test_nobody_is_stuck():
     assert world.position == pytest.approx(gate.position - STOP_DISTANCE, abs=0.5)
     _, events, _ = play(reaction=math.inf)
     # Some poses are close to the arms down when the gate is easier
-    assert len(events) == NUM_GATES + 1 and events.count(HELPED) > 6
+    assert len(events) == len(JOURNEY) and events.count(HELPED) > 10
 
 
 def test_waits_for_the_player():
