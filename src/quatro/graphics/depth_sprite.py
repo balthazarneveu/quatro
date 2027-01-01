@@ -27,15 +27,15 @@ def apply_fog(color: Sequence[float], distance: float) -> Tuple[int, int, int]:
     return tuple(int(c + (f - c) * fog) for c, f in zip(color, FOG_COLOR))
 
 
-def add_fog(surface: pygame.Surface, distance: float) -> None:
+def add_fog(
+    surface: pygame.Surface, distance: float, color: Sequence[int] = FOG_COLOR
+) -> None:
     """Fade a sprite in place, without changing its transparency."""
     fog = fog_amount(distance)
     if fog > 0:
         keep = int(255 * (1 - fog))
         surface.fill((keep, keep, keep, 255), special_flags=pygame.BLEND_RGBA_MULT)
-        surface.fill(
-            [int(c * fog) for c in FOG_COLOR], special_flags=pygame.BLEND_RGB_ADD
-        )
+        surface.fill([int(c * fog) for c in color], special_flags=pygame.BLEND_RGB_ADD)
 
 
 class DepthSprite:
@@ -48,6 +48,7 @@ class DepthSprite:
         foggy: bool = True,
         anchor: Tuple[float, float] = (0.5, 1.0),
         cache_size: int = CACHE_SIZE,
+        fog_color: Sequence[int] = FOG_COLOR,
     ):
         """
         :param image: High resolution picture
@@ -60,6 +61,7 @@ class DepthSprite:
         self.foggy = foggy
         self.anchor = anchor
         self.cache_size = cache_size
+        self.fog_color = fog_color
         self._cache = OrderedDict()
 
     def get(self, scale: float, focal_length: float) -> pygame.Surface:
@@ -73,7 +75,7 @@ class DepthSprite:
         size = [max(1, round(side * ratio)) for side in self.image.get_size()]
         surface = pygame.transform.smoothscale(self.image, size)
         if self.foggy:
-            add_fog(surface, focal_length / scale)
+            add_fog(surface, focal_length / scale, self.fog_color)
         if self.foggy:  # Not compatible with additive blending
             surface.set_alpha(255, pygame.RLEACCEL)
         self._cache[level] = surface

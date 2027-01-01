@@ -5,6 +5,14 @@
 |[![Quatro python package](https://github.com/balthazarneveu/quatro/actions/workflows/pytest.yaml/badge.svg)](https://github.com/balthazarneveu/quatro/actions/workflows/pytest.yaml) |
 
 
+# Games
+Move in front of the camera (Raspberry Pi AI camera or webcam), or use the arrow keys.
+
+- 🦁 `python script/launch_single_game.py -g lion`: collect water, move left and right.
+- 🐰 `python script/launch_single_game.py -g bunny`: collect carrots, move left and right.
+- ⛵ `python script/launch_single_game.py -g boat`: **lean** to steer the boat, rescue the animals
+  and bring them back to the lighthouse.
+
 # Setup
 
 ```bash

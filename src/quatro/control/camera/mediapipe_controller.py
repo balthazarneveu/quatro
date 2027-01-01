@@ -6,12 +6,14 @@ import mediapipe as mp
 import numpy as np
 
 from quatro.control.camera.base import CameraController
+from quatro.control.camera.lean import HIPS, SHOULDERS, compute_lean
 from quatro.control.motion_detection_heuristics import HeuristicsDetector
 
 MIN_HAND_SIZE = 0.2  # Relative to the image size
 INDEX_FINGER_TIP = mp.solutions.hands.HandLandmark.INDEX_FINGER_TIP
 WRIST = mp.solutions.hands.HandLandmark.WRIST
 NOSE = mp.solutions.pose.PoseLandmark.NOSE
+MEDIAPIPE_JOINTS = (11, 12, 23, 24)  # Shoulders, then hips
 
 
 class MediaPipeController(CameraController):
@@ -100,12 +102,23 @@ class MediaPipeController(CameraController):
         self, rgb_frame: np.ndarray, display_frame: np.ndarray
     ) -> Optional[float]:
         body = self.pose.process(rgb_frame).pose_landmarks
+        self.current_lean = None
         if not body:
             return None
         if self.webcam_show:
             mp.solutions.drawing_utils.draw_landmarks(
                 display_frame, body, mp.solutions.pose.POSE_CONNECTIONS
             )
+        height, width = rgb_frame.shape[:2]
+        keypoints = {
+            index: (
+                body.landmark[joint].x * width,
+                body.landmark[joint].y * height,
+                body.landmark[joint].visibility,
+            )
+            for index, joint in zip(SHOULDERS + HIPS, MEDIAPIPE_JOINTS)
+        }
+        self.current_lean = compute_lean(keypoints)
         nose = body.landmark[NOSE]
         self.current_action = self.motion_detector.infer_action(nose.y)
         return nose.x

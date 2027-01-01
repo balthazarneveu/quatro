@@ -35,6 +35,8 @@ class CameraController(ABC):
         self.webcam_show = webcam_show
         self.current_position: Optional[float] = None
         self.current_action: Optional[str] = None
+        # In degrees, positive when leaning to the right. None if unknown
+        self.current_lean: Optional[float] = None
         self._previous_position: Optional[float] = None
 
     @abstractmethod
