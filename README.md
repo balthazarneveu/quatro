@@ -12,8 +12,8 @@ Move in front of the camera (Raspberry Pi AI camera or webcam), or use the arrow
 - 🐰 `python script/launch_single_game.py -g bunny`: collect carrots, move left and right.
 - ⛵ `python script/launch_single_game.py -g boat`: **lean** to steer the boat, rescue the animals
   and bring them back to the lighthouse.
-- 🏍️ `python script/launch_single_game.py -g moto`: **lean** to ride the motorcycle, overtake the cars
-  and reach the checkpoints in time.
+- 🏍️ `python script/launch_single_game.py -g moto`: hold imaginary handlebars with both hands, and tilt them to turn.
+  Overtake the cars and reach the checkpoints in time.
 
 # Setup
 

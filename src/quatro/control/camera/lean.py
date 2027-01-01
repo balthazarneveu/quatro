@@ -4,7 +4,7 @@ Only the trunk may be visible: the shoulders are enough, the hips are a bonus.
 """
 
 import math
-from typing import Optional, Sequence
+from typing import Optional, Sequence, Tuple
 
 MIN_CONFIDENCE = 0.3
 SURE_CONFIDENCE = 0.7
@@ -12,6 +12,7 @@ SURE_CONFIDENCE = 0.7
 EYES = (1, 2)
 EARS = (3, 4)
 SHOULDERS = (5, 6)
+WRISTS = (9, 10)
 HIPS = (11, 12)
 MAX_LEAN = 60.0  # degrees. More than this is a detection error
 # Hips closer than this to the shoulders (relative to the width of the shoulders)
@@ -56,6 +57,27 @@ def compute_lean(keypoints: Sequence[Sequence[float]]) -> Optional[float]:
         weight = min(max(weight / (SURE_CONFIDENCE - MIN_CONFIDENCE), 0.0), 1.0)
         lean += weight * (math.degrees(math.atan2(dx, dy)) - lean)
     return _check(lean)
+
+
+def compute_hands_tilt(
+    keypoints: Sequence[Sequence[float]],
+) -> Optional[Tuple[float, float]]:
+    """Angle of imaginary handlebars, held with both hands.
+
+    Returns: (degrees, reliability from 0 to 1), None if the hands are not visible.
+        Positive when the hand on the right of the screen is the lowest: turn right.
+    """
+    wrists = [keypoints[index] for index in WRISTS]
+    shoulders = [keypoints[index] for index in SHOULDERS]
+    if min(_confidence(wrists), _confidence(shoulders)) < MIN_CONFIDENCE:
+        return None
+    confidence = _confidence(wrists) - MIN_CONFIDENCE
+    confidence = min(confidence / (SURE_CONFIDENCE - MIN_CONFIDENCE), 1.0)
+    # The angle means nothing when the hands are together
+    distance = math.dist(wrists[0][:2], wrists[1][:2])
+    distance /= max(math.dist(shoulders[0][:2], shoulders[1][:2]), 1.0)
+    spread = min(max((distance - 0.3) / 0.4, 0.0), 1.0)
+    return _tilt(wrists), confidence * spread
 
 
 def _check(lean: float) -> Optional[float]:

@@ -1,4 +1,4 @@
-"""Arcade motorcycle race: lean to turn, overtake, reach the checkpoints in time."""
+"""Arcade motorcycle race: hold the handlebars to turn, overtake, reach the checkpoints in time."""
 
 import math
 import random
@@ -52,7 +52,7 @@ BIKE_WIDTH = 7.2
 MAX_TILT = 30  # degrees
 MESSAGE_DURATION = 2.0
 END_DURATION = 7.0
-STAR_TIMES = (88.0, 100.0)  # Less than this for 3 stars, 2 stars
+STAR_TIMES = (95.0, 108.0)  # Less than this for 3 stars, 2 stars
 
 CONFETTI = [(255, 90, 90), (255, 210, 80), (110, 220, 140), (120, 180, 255)]
 GOLD = [(255, 236, 130), (255, 206, 60), (255, 255, 255)]
@@ -408,7 +408,7 @@ class RoadView:
         self._text(
             str(math.ceil(race.time_left)), size, color, (self.width / 2, 120 * zoom)
         )
-        speed = f"{race.speed * 1.8:.0f} km/h"
+        speed = f"{race.speed * 2.5:.0f} km/h"
         position = self.width / 2, self.height - 44 * zoom
         self._text(speed, 64, (255, 255, 255), position)
         # Progress: one color for each stage
@@ -484,12 +484,12 @@ def launch_moto_race(
     preload_sounds("beep", "win", "rock_hits_lion", "booing", "shimmer_win")
     race = Race()
     body_control = create_camera_controller() if WEBCAM in controller else None
-    control = LeanControl(body_control)
+    control = LeanControl(body_control, use_hands=True)
     play_sound("groovy_shake", loop=-1)
     key_debouncer = KeyDebouncer(cooldown_ms=200)
     clock = pygame.time.Clock()
     dt = 0.0
-    message, message_time = "PENCHE-TOI\nPOUR TOURNER !", 3.0
+    message, message_time = "TOURNE AVEC\nLES MAINS !", 4.0
     end_time = 0.0
     pause = False
     running = True
@@ -534,7 +534,7 @@ def launch_moto_race(
         elif not control.player_visible:
             draw_banner(screen, "OÙ ES-TU ?", size)
         elif not control.ready:
-            draw_banner(screen, "TIENS-TOI\nDROIT !", size)
+            draw_banner(screen, "TIENS LE\nGUIDON !", size)
         elif message_time > 0:
             message_time -= dt
             draw_banner(screen, message, size)

@@ -9,24 +9,24 @@ import random
 from typing import List, Tuple
 
 SEGMENT = 6.0  # Length
-STAGE_SEGMENTS = 330
+STAGE_SEGMENTS = 270
 NUM_STAGES = 4
 TRACK_LENGTH = STAGE_SEGMENTS * NUM_STAGES * SEGMENT
 ROAD_WIDTH = 12.5  # From the center to the side
 MAX_X = 17.0
 LANES = (-8.0, 0.0, 8.0)
 
-SPEED = 100.0  # units per second
-TURBO_SPEED = 145.0
-GRASS_SPEED = 48.0
-CAR_SPEED = 48.0
-LATERAL_SPEED = 27.0  # With a full lean
+SPEED = 72.0  # units per second
+TURBO_SPEED = 100.0
+GRASS_SPEED = 40.0
+CAR_SPEED = 36.0
+LATERAL_SPEED = 20.0  # With a full lean
 LEAN_INERTIA = 0.22  # seconds
-CENTRIFUGAL = 190.0  # Lateral speed for a curvature of 1, at normal speed
+CENTRIFUGAL = 110.0  # Lateral speed for a curvature of 1, at normal speed
 MAX_CURVE = 0.06
 
-START_TIME = 30.0
-STAGE_TIME = 24.0  # Added at each checkpoint
+START_TIME = 34.0
+STAGE_TIME = 27.0  # Added at each checkpoint
 COINS_FOR_TURBO = 10
 TURBO_DURATION = 4.0
 SAFE_DURATION = 2.2  # After a crash

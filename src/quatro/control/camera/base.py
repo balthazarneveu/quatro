@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from typing import Optional
+from typing import Optional, Tuple
 
 import cv2
 import numpy as np
@@ -37,6 +37,8 @@ class CameraController(ABC):
         self.current_action: Optional[str] = None
         # In degrees, positive when leaning to the right. None if unknown
         self.current_lean: Optional[float] = None
+        # (degrees, reliability) of the line between the hands. None if unknown
+        self.current_hands: Optional[Tuple[float, float]] = None
         self._previous_position: Optional[float] = None
 
     @abstractmethod

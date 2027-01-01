@@ -9,7 +9,7 @@ from picamera2.devices.imx500 import IMX500, NetworkIntrinsics
 from picamera2.devices.imx500.postprocess_highernet import postprocess_higherhrnet
 
 from quatro.control.camera.base import CameraController
-from quatro.control.camera.lean import compute_lean
+from quatro.control.camera.lean import compute_hands_tilt, compute_lean
 from quatro.control.camera.player_selection import PlayerSelector
 
 MODEL_PATH = Path("/usr/share/imx500-models/imx500_network_higherhrnet_coco.rpk")
@@ -106,10 +106,11 @@ class PiCameraController(CameraController):
                 if confidence > DETECTION_THRESHOLD:
                     center = (int(width - x), int(y))
                     cv2.circle(frame, center, 5, (0, 0, 255), -1)
-        self.current_lean = None
+        self.current_lean = self.current_hands = None
         if time.monotonic() - self.player_selector.last_seen < MAX_KEYPOINTS_AGE:
             mirrored = [(width - x, y, confidence) for x, y, confidence in keypoints]
             self.current_lean = compute_lean(mirrored)
+            self.current_hands = compute_hands_tilt(mirrored)
         mirrored_position = (width - average_x(keypoints)) / width
         return float(0.5 + MOTION_AMPLIFICATION * (mirrored_position - 0.5))
 

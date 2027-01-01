@@ -1,8 +1,11 @@
+import math
 import random
 
 import pygame
 import pytest
 
+from quatro.control.camera.lean import compute_hands_tilt
+from quatro.control.lean_control import steering_from_hands, steering_from_lean
 from quatro.control.properties import WEBCAM
 from quatro.games import moto_race
 from quatro.games.common import WIN
@@ -16,6 +19,43 @@ from quatro.games.moto_track import (
     Car,
     Race,
 )
+
+
+def create_hands(angle, distance=120, confidence=0.9):
+    """Hands on handlebars. Positive angle: the right of the screen is lower"""
+    dx = distance / 2 * math.cos(math.radians(angle))
+    dy = distance / 2 * math.sin(math.radians(angle))
+    keypoints = [(0.0, 0.0, 0.0)] * 17
+    keypoints[5], keypoints[6] = (280, 200, 0.9), (360, 200, 0.9)
+    keypoints[9] = (320 - dx, 300 - dy, confidence)
+    keypoints[10] = (320 + dx, 300 + dy, confidence)
+    return keypoints
+
+
+@pytest.mark.parametrize("angle", [-50, -20, 0, 20, 50])
+def test_hands_tilt(angle):
+    assert compute_hands_tilt(create_hands(angle)) == pytest.approx((angle, 1.0))
+
+
+def test_hands_not_reliable():
+    assert compute_hands_tilt(create_hands(20, confidence=0.1)) is None
+    assert compute_hands_tilt(create_hands(20, distance=15))[1] == 0
+    assert 0 < compute_hands_tilt(create_hands(20, confidence=0.5))[1] < 1
+
+
+def test_steering_from_hands():
+    straight = (0.0, 1.0)
+    assert steering_from_hands(straight, 0) == 0
+    assert steering_from_hands((-60, 1.0), 0) == -1
+    hands_only = steering_from_hands((25, 1.0), 0)
+    assert 0.3 < hands_only < 0.7
+    # The trunk amplifies, but is not enough to turn a lot by itself
+    assert hands_only < steering_from_hands((25, 1.0), 15) < hands_only + 0.2
+    assert steering_from_hands(straight, 40) == pytest.approx(0.3)
+    # Hands not visible: the trunk is used alone, more gently than in the boat game
+    assert 0 < steering_from_hands(None, 12) < steering_from_lean(12)
+    assert steering_from_hands((60, 0.0), 12) == steering_from_hands(None, 12)
+    assert steering_from_hands(None, None) == 0
 
 
 def drive(race):
@@ -52,7 +92,7 @@ def test_doing_nothing_is_not_enough():
 
 def test_crash_once_then_safe():
     race = Race()
-    race.speed = 100.0
+    race.speed = 72.0
     race.cars = [Car(race.position + 3, race.x, 0), Car(race.position + 4, race.x, 0)]
     assert race.update(1 / 60, 0) == [CRASH]
     assert race.speed < 40
@@ -90,10 +130,12 @@ def test_win_by_leaning(monkeypatch):
         race = None
         released = False
         current_lean = 0.0
+        current_hands = (0.0, 1.0)
 
         def process_webcam(self):
             if self.race is not None and self.race.time > 0:
-                self.current_lean = 20 * min(max(drive(self.race), -1), 1)
+                tilt = 45 * min(max(drive(self.race), -1), 1)
+                self.current_hands = (tilt, 1.0)
 
         def release_resources(self):
             self.released = True
