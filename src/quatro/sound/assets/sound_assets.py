@@ -35,6 +35,21 @@ SOUNDS = {
     "roars": {
         PATH: ASSET_FOLDER / "sounds" / "lion_roars.wav",
     },
+    "slice_0": {
+        PATH: ASSET_FOLDER / "sounds" / "slice_0.wav",
+    },
+    "slice_1": {
+        PATH: ASSET_FOLDER / "sounds" / "slice_1.wav",
+    },
+    "slice_2": {
+        PATH: ASSET_FOLDER / "sounds" / "slice_2.wav",
+    },
+    "combo": {
+        PATH: ASSET_FOLDER / "sounds" / "combo.wav",
+    },
+    "explosion": {
+        PATH: ASSET_FOLDER / "sounds" / "explosion.wav",
+    },
 }
 
 if __name__ == "__main__":

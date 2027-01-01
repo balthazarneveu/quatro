@@ -14,6 +14,8 @@ Move in front of the camera (Raspberry Pi AI camera or webcam), or use the arrow
   and bring them back to the lighthouse.
 - 🏍️ `python script/launch_single_game.py -g moto`: hold imaginary handlebars with both hands, and tilt them to turn.
   Overtake the cars and reach the checkpoints in time.
+- 🍉 `python script/launch_single_game.py -g fruit`: slice the fruits with both hands to fill the glass with juice,
+  and avoid the bombs. Without a camera: drag the mouse, or use a touch screen.
 
 # Setup
 
