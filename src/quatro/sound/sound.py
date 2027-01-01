@@ -1,10 +1,10 @@
+from functools import lru_cache
+
 import pygame
-from quatro.sound.assets.sound_assets import SOUNDS, PATH
-from typing import Dict
+
+from quatro.sound.assets.sound_assets import PATH, SOUNDS
 
 mute = False
-ALL_SOUNDS = list(SOUNDS.keys())
-active_sounds: Dict[pygame.mixer.Sound, float] = {}
 
 
 def toggle_audio(audio: bool = True) -> None:
@@ -13,20 +13,31 @@ def toggle_audio(audio: bool = True) -> None:
     mute = not audio
 
 
+@lru_cache(maxsize=None)
+def _load_sound(sound_name: str) -> pygame.mixer.Sound:
+    """Decode a sound only once: it takes longer than a frame for most of the assets."""
+    assert sound_name in SOUNDS, f"Sound not found: {sound_name}"
+    return pygame.mixer.Sound(SOUNDS[sound_name][PATH])
+
+
+def preload_sounds(*sound_names: str) -> None:
+    """Load sounds in advance, to avoid freezing the game when they're first played"""
+    if mute:
+        return
+    for sound_name in sound_names:
+        _load_sound(sound_name)
+
+
 def play_sound(sound_name: str, loop: int = 0) -> None:
     """Play a sound from the sound assets
 
     Args:
         sound_name (str): Name of the sound to play
-        loop (int): Number of times to loop the sound (-1 for infinite)
+        loop (int): Number of times to repeat the sound (-1 for infinite)
     """
     if mute:
         return
-    assert sound_name in ALL_SOUNDS, f"Sound not found: {sound_name}"
-    sound_path = SOUNDS[sound_name][PATH]
-    sound = pygame.mixer.Sound(sound_path)
-    sound.play(loops=loop)
-    active_sounds[sound_name] = sound
+    _load_sound(sound_name).play(loops=loop)
 
 
 def pause_all_sounds(pause: bool = True) -> None:
@@ -35,11 +46,6 @@ def pause_all_sounds(pause: bool = True) -> None:
         pygame.mixer.pause()
     else:
         pygame.mixer.unpause()
-
-
-def resume_all_sounds() -> None:
-    """Resume all paused sounds"""
-    pygame.mixer.unpause()
 
 
 def stop_all_sounds() -> None:

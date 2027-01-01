@@ -1,124 +1,118 @@
+import math
 import random
-import pygame
 from collections import deque
+from typing import Sequence, Type
+
+import pygame
+
+from quatro.engine.planes import WallElement
 
 MOVING_TRACK_SPEED = 1.0
 
 
 class MovingStuff:
+    """Elements moving towards the camera, recycled to the back once out of the screen.
+
+    `elements` is sorted by depth: the first element is the farthest from the camera.
+    """
+
     def __init__(self, speed: float = MOVING_TRACK_SPEED):
         self.standard_speed = speed
         self.speed = speed
-
-    def pause(self) -> None:
-        self.speed = 0.0
-
-    def resume(self) -> None:
-        self.speed = self.standard_speed
-
-    def hide(self) -> None:
-        for element in self.elements:
-            element.visible = False
-            element.enabled = False
-
-    def show(self) -> None:
-        for element in self.elements:
-            element.visible = True
-            element.enabled = True
+        self.visible = True
+        self.elements = deque()
 
     def toggle_pause(self, pause: bool = False) -> None:
-        if pause:
-            self.pause()
-        else:
-            self.resume()
+        self.speed = 0.0 if pause else self.standard_speed
 
     def toggle_visibility(self, visible: bool = False) -> None:
-        if visible:
-            self.show()
-        else:
-            self.hide()
+        """Show/hide the whole track, regardless of the state of each element."""
+        self.visible = visible
 
-
-class MovingTrack(MovingStuff):
-    def __init__(
-        self,
-        num_elements=10,
-        x_source=0.0,
-        z_source=10.0,
-        z_size=None,
-        randomness_amplitude=0.0,
-        element_type=None,
-        speed=MOVING_TRACK_SPEED,
-        **kwargs,
-    ):
-        super().__init__(speed=speed)
-        self.z_source = z_source
-        self.x_source = x_source
-        self.randomness_amplitude = randomness_amplitude
-        self.element_size = z_source / num_elements if z_size is None else z_size
-        # Add small overlap to prevent gaps
-        self.element_size *= 1.005
-        self.elements = deque(
-            [
-                element_type(
-                    z=z_source - i * self.element_size,  # Use fixed element_size
-                    intensity=0.5 + random.uniform(0.0, 0.5),
-                    x=self.x_source,
-                    z_size=self.element_size,
-                    **kwargs,
-                )
-                for i in range(num_elements)
-            ]  # first element is the farthest from the screen (= the back)
-        )
-
-    def move(self, dt: float = 0.1):
+    def move(self, dt: float = 0.1) -> None:
         for element in self.elements:
             element.z -= self.speed * dt
         if self.elements[-1].out_of_screen():
-            current_element = self.elements.pop()
-            # Use stored element_size for precise positioning
-            current_element.z = self.elements[0].z + self.element_size
-            current_element.x = self.x_source
-            self.elements.appendleft(current_element)
+            element = self.elements.pop()
+            self._recycle(element)
+            self.elements.appendleft(element)
 
-    def draw(self, screen: pygame.Surface):
+    def _recycle(self, element: WallElement) -> None:
+        """Reposition an element (already removed from self.elements) at the back."""
+        raise NotImplementedError
+
+    def draw(
+        self,
+        screen: pygame.Surface,
+        z_min: float = -math.inf,
+        z_max: float = math.inf,
+    ) -> None:
+        """Draw elements from back to front, only the ones in the [z_min, z_max[ range."""
+        if not self.visible:
+            return
         for element in self.elements:
-            element.draw(screen)
+            if z_min <= element.z < z_max:
+                element.draw(screen)
+
+
+class MovingTrack(MovingStuff):
+    """Contiguous elements making a continuous surface (road, walls)."""
+
+    def __init__(
+        self,
+        element_type: Type[WallElement],
+        num_elements: int = 10,
+        x_source: float = 0.0,
+        z_source: float = 10.0,
+        speed: float = MOVING_TRACK_SPEED,
+        **kwargs,
+    ):
+        super().__init__(speed=speed)
+        self.x_source = x_source
+        # Add small overlap to prevent gaps
+        self.element_size = z_source / num_elements * 1.005
+        self.elements.extend(
+            element_type(
+                z=z_source - i * self.element_size,
+                intensity=random.uniform(0.5, 1.0),
+                x=x_source,
+                z_size=self.element_size,
+                **kwargs,
+            )
+            for i in range(num_elements)
+        )
+
+    def _recycle(self, element: WallElement) -> None:
+        element.z = self.elements[0].z + self.element_size
+        element.x = self.x_source
 
 
 class MovingElement(MovingStuff):
+    """Isolated elements (rewards, obstacles) spawned at random lateral positions."""
+
     def __init__(
         self,
-        z_source=10.0,
-        z_far_away=None,
-        x_range=[-1, 1],
-        num_elements=10,
-        speed=MOVING_TRACK_SPEED,
-        element_type=None,
+        element_type: Type[WallElement],
+        z_source: float = 10.0,
+        x_range: Sequence[float] = (-1, 1),
+        num_elements: int = 10,
+        speed: float = MOVING_TRACK_SPEED,
         **kwargs,
     ):
         super().__init__(speed=speed)
         self.z_source = z_source
-        self.xrange = x_range
-        self.elements = deque()
-        if z_far_away is None:
-            z_far_away = z_source
-        for i in range(num_elements):
-            z_value = z_source - (i / num_elements) * z_far_away
-            x_value = random.uniform(x_range[0], x_range[1])
-            self.elements.append(element_type(x=x_value, z=z_value, **kwargs))
+        self.x_range = x_range
+        self.elements.extend(
+            element_type(
+                x=random.uniform(*x_range),
+                z=z_source - (i / num_elements) * z_source,
+                **kwargs,
+            )
+            for i in range(num_elements)
+        )
 
-    def move(self, dt: float = 0.1):
-        for plank in self.elements:
-            plank.z -= self.speed * dt
-        if self.elements[-1].out_of_screen():
-            current_element = self.elements.pop()
-            current_element.z = self.elements[0].z + self.z_source / len(self.elements)
-            current_element.x = random.uniform(self.xrange[0], self.xrange[1])
-            current_element.visible = True
-            current_element.enabled = True
-            self.elements.appendleft(current_element)
-
-    def draw(self, screen: pygame.Surface):
-        for element in self.elements:
-            element.draw(screen)
+    def _recycle(self, element: WallElement) -> None:
+        element.z = self.elements[0].z + self.z_source / len(self.elements)
+        element.x = random.uniform(*self.x_range)
+        element.visible = True
+        element.enabled = True

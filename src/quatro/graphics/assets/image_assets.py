@@ -33,20 +33,25 @@ BACKGROUNDS = {
     "jungle": {
         PATH: BACKGROUND_ASSETS / "jungle.png",
         DESCRIPTION: "A vibrant jungle scene with lush greenery, exotic plants, and dappled sunlight filtering through the canopy.",
-        SIZE: (1948, 832),
+        SIZE: (1024, 1536),
     },
     "jungle_volcano": {
         PATH: BACKGROUND_ASSETS / "jungle_volcano.png",
         DESCRIPTION: "A vibrant jungle scene with a volcano in the background, surrounded by lush greenery and exotic plants.",
-        SIZE: (1948, 832),
+        SIZE: (1024, 1536),
     },
 }
 
 SPRITES = {
+    "lion": {
+        PATH: SPRITE_ASSETS / "lion.png",
+        DESCRIPTION: "2x2 sprite sheet of a lion: idle, drinking, dizzy, happy",
+        SIZE: (1536, 1024),
+    },
     "lion_smash": {
         PATH: SPRITE_ASSETS / "lion_smashes_screen.png",
         DESCRIPTION: "A sprite of a lion smashing through the screen",
-        SIZE: (512, 512),
+        SIZE: (1024, 962),
     },
 }
 

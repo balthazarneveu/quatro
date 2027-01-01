@@ -1,5 +1,4 @@
 from quatro.control.properties import KEYBOARD, WEBCAM
-from quatro.games.flappy_butterfly import launch_flappy_butterfly
 from quatro.games.running_bunny import launch_running_bunny
 from quatro.games.thirsty_lion import launch_thirsty_lion
 from quatro.system.quit import QUIT
@@ -8,7 +7,6 @@ import argparse
 import sys
 
 GAMES_LIST = {
-    "flappy": launch_flappy_butterfly,
     "bunny": launch_running_bunny,
     "lion": launch_thirsty_lion,
 }
@@ -29,10 +27,7 @@ def populate_parser() -> argparse.ArgumentParser:
 if __name__ == "__main__":
     parser = populate_parser()
     args = parser.parse_args(sys.argv[1:])
-    game_to_launch = args.game
-    assert game_to_launch is not None, f"Game {game_to_launch} not found in GAMES_LIST"
-    game_func = GAMES_LIST.get(game_to_launch, None)
-    assert game_func is not None, f"Game {game_to_launch} not found in GAMES_LIST"
+    game_func = GAMES_LIST[args.game]
     context = {}
     controller = [KEYBOARD]
     if not args.no_webcam:
@@ -45,6 +40,4 @@ if __name__ == "__main__":
             controller=controller,
             log_performance=args.log_performance,
         )
-        # if context.get("win", False):
-        #     game_func = GAMES_LIST.get("flappy", None)
     pygame.quit()

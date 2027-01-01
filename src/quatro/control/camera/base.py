@@ -1,9 +1,19 @@
 from abc import ABC, abstractmethod
+from typing import Optional
+
 import cv2
-from quatro.control.motion_detection_heuristics import HeuristicsDetector
+import numpy as np
+
+SMOOTHING = 0.3  # Weight of the previous position
 
 
 class CameraController(ABC):
+    """Track the lateral position of the player in front of the camera.
+
+    Call `process_webcam` at each frame, then read `current_position`:
+    from 0 (left) to 1 (right), None when nobody is detected.
+    """
+
     def __init__(
         self,
         webcam_show: bool = False,
@@ -17,85 +27,48 @@ class CameraController(ABC):
             allow_hand_control (bool): Whether to enable hand control
             allow_body_control (bool): Whether to enable body control
         """
-        self.allow_body_control = allow_body_control
-        self.allow_hand_control = allow_hand_control
         assert (
             allow_hand_control or allow_body_control
         ), "At least one control mode must be enabled."
-
-        self.frame_count = 0
+        self.allow_body_control = allow_body_control
+        self.allow_hand_control = allow_hand_control
         self.webcam_show = webcam_show
-        self.motion_detector = HeuristicsDetector()
-
-        # Control variables
-        self.hand_position = None
-        self.hand_position_y = None
-        self.hand_size = None
-        self.nose_position = None
-        self.hand_control = False
-        self.body_control = False
-        self.current_position = None
-        self.current_action = None
-        self.previous_position = None
+        self.current_position: Optional[float] = None
+        self.current_action: Optional[str] = None
+        self._previous_position: Optional[float] = None
 
     @abstractmethod
-    def get_frame_from_webcam(self):
-        """Get a frame from the camera."""
-        pass
+    def get_frame(self) -> Optional[np.ndarray]:
+        """Get a BGR frame from the camera, None if not available or not needed."""
 
     @abstractmethod
-    def process_frame(self, frame):
-        """Process a frame to detect hands/body and update control variables.
+    def detect_position(self, frame: Optional[np.ndarray]) -> Optional[float]:
+        """Detect the lateral position of the player, None if nobody is found.
 
         Args:
-            frame: The frame to process
-
-        Returns:
-            processed_frame: The processed frame with annotations if webcam_show is True
+            frame: Mirrored frame. Annotated in place if webcam_show is True
         """
-        pass
-
-    def process_webcam(self):
-        """Process webcam input to detect hands or body."""
-        if self.frame_count % self.get_frame_drop_frequency() == 0:
-            # Reset control flags
-            self.hand_control = False
-            self.body_control = False
-            self.current_position = None
-
-            frame = self.get_frame_from_webcam()
-            if frame is not None:
-                frame = cv2.flip(frame, 1)
-
-            processed_frame = self.process_frame(frame)
-
-            if frame is not None and self.webcam_show:
-                cv2.imshow("Webcam Feed", processed_frame)
-                cv2.waitKey(1)
-
-        self._update_position()
-        self.frame_count += 1
-
-    def _update_position(self):
-        """Update the current position with smoothing."""
-        if self.current_position is not None:
-            if self.previous_position is None:
-                self.previous_position = self.current_position
-            self.current_position = (
-                0.7 * self.current_position + 0.3 * self.previous_position
-            )
-            self.previous_position = self.current_position
 
     @abstractmethod
-    def get_frame_drop_frequency(self) -> int:
-        """Get the frame drop frequency for the controller.
-
-        Returns:
-            int: Number of frames to skip between processing
-        """
-        pass
-
-    @abstractmethod
-    def release_resources(self):
+    def release_resources(self) -> None:
         """Release camera and cleanup resources."""
-        pass
+
+    def process_webcam(self) -> None:
+        """Update the current position from the camera."""
+        frame = self.get_frame()
+        if frame is not None:
+            frame = cv2.flip(frame, 1)
+        position = self.detect_position(frame)
+        # Single assignment: may be read from another thread
+        self.current_position = self._smooth(position)
+        if self.webcam_show and frame is not None:
+            cv2.imshow("Webcam Feed", frame)
+            cv2.waitKey(1)
+
+    def _smooth(self, position: Optional[float]) -> Optional[float]:
+        if position is None:
+            return None
+        if self._previous_position is not None:
+            position = (1 - SMOOTHING) * position + SMOOTHING * self._previous_position
+        self._previous_position = position
+        return position

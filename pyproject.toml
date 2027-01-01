@@ -14,16 +14,21 @@ dependencies = [
   "opencv_python_headless>=4.8.1.78",
   "pytest>=6.2.5",
   "pygame-ce>=2.5.2",
+  "psutil>=5.9.0",
 ]
 
 description = "Quatro game: a simple implementation of a gaming engine in python to prototype and play the game of Quatro."
-readme = "readme.md"
-requires-python = ">=3.7"
+readme = "README.md"
+requires-python = ">=3.9"
 classifiers = [
   "Programming Language :: Python :: 3",
   "License :: OSI Approved :: Apache License, Version 2.0",
   "Operating System :: OS Independent",
 ]
+
+[project.optional-dependencies]
+# Only needed to play with a regular webcam (not with the Raspberry Pi AI camera)
+full = ["mediapipe>=0.10.18"]
 
 [project.urls]
 "Homepage" = "https://github.com/balthazarneveu/quatro"

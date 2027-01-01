@@ -1,14 +1,16 @@
-import pygame
 import math
-from quatro.engine.maths import clip
-from quatro.engine.pinhole_camera import Camera
+from typing import List, Optional, Sequence, Union
 
-from quatro.engine.primitives import draw_elements
+import pygame
+
+from quatro.engine.pinhole_camera import Camera
+from quatro.engine.primitives import Polygon, Shape, draw_shapes
 
 
 class WallElement:
-    """
-    Base class representing a 3D wall or floor element for drawing in a 2D surface.
+    """Base class representing a 3D element (wall, floor...) drawn on a 2D surface.
+
+    Simple planes implement `get_corners`, more complex objects override `get_shapes`.
     """
 
     def __init__(
@@ -17,10 +19,10 @@ class WallElement:
         y: float = 0,
         z: float = 10.0,
         z_size: float = 5.0,
-        xy_size: float = 5.0,
-        color=(139, 69, 19),
+        xy_size: Union[float, Sequence[float]] = 5.0,
+        color: Sequence[float] = (139, 69, 19),
         intensity: float = 1.0,
-        angle=0.0,
+        angle: float = 0.0,
         camera: Camera = None,
     ) -> None:
         """
@@ -37,7 +39,7 @@ class WallElement:
         self.x = x
         self.y = y
         self.z = z
-        self.color = [_color * intensity for _color in color]
+        self.color = [channel * intensity for channel in color]
         self.z_size = z_size
         self.xy_size = (
             xy_size if isinstance(xy_size, (list, tuple)) else [xy_size, xy_size]
@@ -48,77 +50,70 @@ class WallElement:
         self.camera = camera
         self.visible = True
         self.enabled = True
+        self.bounding_box: Optional[pygame.Rect] = None  # known once drawn
 
-    def out_of_screen(self):
-        min_distance_z = self.get_min_distance()
-        if self.back <= min_distance_z:
-            return True
+    def get_min_distance(self) -> float:
+        return min(self.camera.get_min_distance(self.x, self.y))
 
-    def get_min_distance(self):
-        min_distance_x, min_distance_y = self.camera.get_min_distance(
-            pygame.Vector3(self.x, self.y, 0.0)
-        )
-        return min(min_distance_x, min_distance_y)
+    def out_of_screen(self) -> bool:
+        return self.back <= self.get_min_distance()
 
-    def get_coordinates(self) -> list[pygame.Vector3]:
-        """
-        Compute and return the 3D corner or shape points for this element.
-        """
+    def get_corners(self) -> List[pygame.Vector3]:
+        """Compute the 3D corners of the plane."""
         raise NotImplementedError
 
+    def get_shapes(self) -> List[Shape]:
+        """Shapes to draw, from back to front."""
+        return [Polygon(self.get_corners(), self.color)]
+
     def draw(self, screen: pygame.Surface) -> None:
-        """
-        Perform final checks, then project and draw element into the given screen.
-        """
+        """Clip the element to the visible depth range, then project and draw it."""
         min_distance = self.get_min_distance()
-        self.back = clip(self.z + self.z_size / 2, min_distance, None)
-        self.front = clip(self.z - self.z_size / 2, min_distance, None)
-        if not self.visible:
-            return
-        self.bounding_box = draw_elements(
-            self.get_coordinates(),
-            screen,
-            self.camera,
-            color=self.color,
-        )
+        self.back = max(self.z + self.z_size / 2, min_distance)
+        self.front = max(self.z - self.z_size / 2, min_distance)
+        if self.visible:
+            self.bounding_box = draw_shapes(self.get_shapes(), screen, self.camera)
 
 
 class Floor(WallElement):
-    def get_coordinates(self) -> list[pygame.Vector3]:
+    """Horizontal plane"""
+
+    def get_corners(self) -> List[pygame.Vector3]:
         left = self.x - self.xy_size[0] / 2
         right = self.x + self.xy_size[0] / 2
-
-        tl = pygame.Vector3(left, self.y, self.back)
-        tr = pygame.Vector3(right, self.y, self.back)
-        br = pygame.Vector3(right, self.y, self.front)
-        bl = pygame.Vector3(left, self.y, self.front)
-        pts_3d = [tl, tr, br, bl]
-        return pts_3d
+        return [
+            pygame.Vector3(left, self.y, self.back),
+            pygame.Vector3(right, self.y, self.back),
+            pygame.Vector3(right, self.y, self.front),
+            pygame.Vector3(left, self.y, self.front),
+        ]
 
 
 class Wall(WallElement):
-    def get_coordinates(self) -> list[pygame.Vector3]:
-        down = self.y
-        up = self.y + math.cos(math.radians(self.angle)) * self.xy_size[1]
-        x_offset = math.sin(math.radians(self.angle)) * self.xy_size[0]
-        tl = pygame.Vector3(self.x, down, self.back)
-        tr = pygame.Vector3(self.x + x_offset, up, self.back)
-        br = pygame.Vector3(self.x + x_offset, up, self.front)
-        bl = pygame.Vector3(self.x, down, self.front)
-        pts_3d = [tl, tr, br, bl]
-        return pts_3d
+    """Side plane, parallel to the z axis"""
+
+    def get_corners(self) -> List[pygame.Vector3]:
+        angle = math.radians(self.angle)
+        up = self.y + math.cos(angle) * self.xy_size[1]
+        x_up = self.x + math.sin(angle) * self.xy_size[0]
+        return [
+            pygame.Vector3(self.x, self.y, self.back),
+            pygame.Vector3(x_up, up, self.back),
+            pygame.Vector3(x_up, up, self.front),
+            pygame.Vector3(self.x, self.y, self.front),
+        ]
 
 
 class FacingWall(WallElement):
-    def get_coordinates(self) -> list[pygame.Vector3]:
-        assert len(self.xy_size) == 2
+    """Vertical plane facing the camera"""
+
+    def get_corners(self) -> List[pygame.Vector3]:
         left = self.x - self.xy_size[0] / 2
         right = self.x + self.xy_size[0] / 2
-        down = self.y
         up = self.y + self.xy_size[1]
-        tl = pygame.Vector3(left, up, self.back)
-        tr = pygame.Vector3(right, up, self.back)
-        br = pygame.Vector3(right, down, self.back)
-        bl = pygame.Vector3(left, down, self.back)
-        pts_3d = [tl, tr, br, bl]
-        return pts_3d
+        return [
+            pygame.Vector3(left, up, self.back),
+            pygame.Vector3(right, up, self.back),
+            pygame.Vector3(right, self.y, self.back),
+            pygame.Vector3(left, self.y, self.back),
+        ]

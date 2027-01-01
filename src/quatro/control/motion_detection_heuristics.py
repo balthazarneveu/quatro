@@ -1,38 +1,27 @@
-import mediapipe as mp
+from collections import deque
+from typing import Optional
 
-keypoints_names = [e for e in mp.solutions.pose.PoseLandmark]
-NOSE = mp.solutions.pose.PoseLandmark.NOSE.name
+JUMP = "JUMP"
+CROUCH = "CROUCH"
+WINDOW = 5  # Number of positions used to measure the vertical motion
+THRESHOLD = 0.05  # Vertical motion, relative to the image height
 
 
 class HeuristicsDetector:
+    """Detect jumps and crouches from the vertical motion of the nose."""
+
     def __init__(self):
-        self.all_kps = []
+        self.nose_heights = deque(maxlen=WINDOW + 2)
+        self.current_action: Optional[str] = None
+
+    def infer_action(self, nose_y: float) -> Optional[str]:
+        """Update the current action from the nose position (0 = top of the image, 1 = bottom)"""
+        self.nose_heights.append(nose_y)
         self.current_action = None
-
-    def infer_action(self, keypoint, capture_time=None):
-        if keypoint is None:
-            self.current_action = None
-            return
-        self.all_kps.append(keypoint)
-        context_length = 39 * 2
-        if len(self.all_kps) > context_length:
-            self.all_kps = self.all_kps[-context_length:]
-        window = 5
-
-        action = None
-        if len(self.all_kps) > window + 1:
-            prev_kp = self.all_kps[-window]
-            prev_nose = prev_kp[NOSE]
-            curr_nose = keypoint[NOSE]
-            if (curr_nose[1] - prev_nose[1]) < -0.05:
-                action = "JUMP"
-
-            if (curr_nose[1] - prev_nose[1]) > 0.05:
-                action = "CROUCH"
-
-        if action == "JUMP":
-            self.current_action = "JUMP"
-        elif action == "CROUCH":
-            self.current_action = "CROUCH"
-        else:
-            self.current_action = None
+        if len(self.nose_heights) == self.nose_heights.maxlen:
+            motion = nose_y - self.nose_heights[-WINDOW]
+            if motion < -THRESHOLD:
+                self.current_action = JUMP
+            elif motion > THRESHOLD:
+                self.current_action = CROUCH
+        return self.current_action

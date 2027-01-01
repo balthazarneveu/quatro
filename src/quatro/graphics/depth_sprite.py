@@ -1,0 +1,118 @@
+"""Sprites standing in the 3D world: scaled with the distance, and fading in the night fog."""
+
+import math
+from collections import OrderedDict
+from typing import Optional, Sequence, Tuple
+
+import pygame
+
+from quatro.engine.pinhole_camera import Camera
+
+FOG_COLOR = (104, 150, 148)  # Matches the horizon of the night background
+FOG_START = 70.0
+FOG_END = 400.0
+FOG_MAX = 0.85
+SCALE_STEP = math.log(1.02)  # Sprites are rescaled by steps of 2%
+CACHE_SIZE = 256
+
+
+def fog_amount(distance: float) -> float:
+    """0 = clear, 1 = fully hidden by the fog"""
+    ratio = (distance - FOG_START) / (FOG_END - FOG_START)
+    return FOG_MAX * min(max(ratio, 0.0), 1.0) ** 0.8
+
+
+def apply_fog(color: Sequence[float], distance: float) -> Tuple[int, int, int]:
+    fog = fog_amount(distance)
+    return tuple(int(c + (f - c) * fog) for c, f in zip(color, FOG_COLOR))
+
+
+def add_fog(surface: pygame.Surface, distance: float) -> None:
+    """Fade a sprite in place, without changing its transparency."""
+    fog = fog_amount(distance)
+    if fog > 0:
+        keep = int(255 * (1 - fog))
+        surface.fill((keep, keep, keep, 255), special_flags=pygame.BLEND_RGBA_MULT)
+        surface.fill(
+            [int(c * fog) for c in FOG_COLOR], special_flags=pygame.BLEND_RGB_ADD
+        )
+
+
+class DepthSprite:
+    """Image with a known size in the 3D world. Scaled versions are cached."""
+
+    def __init__(self, image: pygame.Surface, width: float, foggy: bool = True):
+        """
+        :param image: High resolution picture
+        :param width: Width of the image, in world units
+        """
+        self.image = image.convert_alpha()
+        self.resolution = image.get_width() / width  # pixels per unit
+        self.foggy = foggy
+        self._cache = OrderedDict()
+
+    def get(self, scale: float, focal_length: float) -> pygame.Surface:
+        """Image at a given scale (pixels per unit)."""
+        level = round(math.log(scale) / SCALE_STEP)
+        if level in self._cache:
+            self._cache.move_to_end(level)
+            return self._cache[level]
+        scale = math.exp(level * SCALE_STEP)
+        ratio = scale / self.resolution
+        size = [max(1, round(side * ratio)) for side in self.image.get_size()]
+        surface = pygame.transform.smoothscale(self.image, size)
+        if self.foggy:
+            add_fog(surface, focal_length / scale)
+        if self.foggy:  # Not compatible with additive blending
+            surface.set_alpha(255, pygame.RLEACCEL)
+        self._cache[level] = surface
+        if len(self._cache) > CACHE_SIZE:
+            self._cache.popitem(last=False)
+        return surface
+
+    def preload(self, min_scale: float, max_scale: float, focal_length: float) -> None:
+        """Prepare a range of sizes in advance, to avoid slowdowns while playing."""
+        first, last = (math.log(s) / SCALE_STEP for s in (min_scale, max_scale))
+        for level in range(round(first), round(last) + 1):
+            self.get(math.exp(level * SCALE_STEP), focal_length)
+
+    def draw(
+        self,
+        screen: pygame.Surface,
+        camera: Camera,
+        position: pygame.Vector3,
+        centered: bool = False,
+        flags: int = 0,
+    ) -> Optional[pygame.Rect]:
+        """Draw the sprite standing at position (or centered on it)."""
+        projection = camera.project_with_scale(position)
+        if projection is None:
+            return None
+        x, y, scale = projection
+        surface = self.get(scale, camera.focal_length)
+        anchor = {"center" if centered else "midbottom": (round(x), round(y))}
+        rect = surface.get_rect(**anchor)
+        screen.blit(surface, rect, special_flags=flags)
+        return rect
+
+
+def create_glow(color: Sequence[int], size: int = 64) -> pygame.Surface:
+    """Soft light, to be drawn with BLEND_RGB_ADD"""
+    surface = pygame.Surface((size, size), pygame.SRCALPHA)
+    for radius in range(size // 2, 0, -1):
+        light = (1 - 2 * radius / size) ** 2
+        pygame.draw.circle(
+            surface, [int(c * light) for c in color], (size // 2, size // 2), radius
+        )
+    return surface
+
+
+def create_soft_shadow(width: int = 160, height: int = 64) -> pygame.Surface:
+    surface = pygame.Surface((width, height), pygame.SRCALPHA)
+    steps = height // 2
+    for step in range(steps):
+        rect = pygame.Rect(0, 0, width - step * width // steps, height - 2 * step)
+        rect.center = (width // 2, height // 2)
+        alpha = int(150 * min(1.0, 1.6 * step / steps))
+        pygame.draw.ellipse(surface, (8, 12, 24, alpha), rect)
+    return surface

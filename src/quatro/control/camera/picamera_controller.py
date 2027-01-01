@@ -1,20 +1,27 @@
+from pathlib import Path
+from typing import Optional
+
 import cv2
 import numpy as np
-from pathlib import Path
 from picamera2 import Picamera2
 from picamera2.devices.imx500 import IMX500, NetworkIntrinsics
 from picamera2.devices.imx500.postprocess_highernet import postprocess_higherhrnet
-from picamera2.devices.imx500.postprocess import COCODrawer
-from typing import Optional
+
 from quatro.control.camera.base import CameraController
+
+MODEL_PATH = Path("/usr/share/imx500-models/imx500_network_higherhrnet_coco.rpk")
+WINDOW_SIZE_H_W = (480, 640)
+DETECTION_THRESHOLD = 0.3
+MIN_TOTAL_WEIGHT = 0.2
+NUM_KEYPOINTS = 17
+MOTION_AMPLIFICATION = 4.0  # Small moves are enough to cross the screen
 
 
 class PiCameraController(CameraController):
-    """Controller implementation using Pi Camera with IMX500 AI capabilities."""
+    """Controller implementation using Pi Camera with IMX500 AI capabilities.
 
-    MODEL_PATH = Path("/usr/share/imx500-models/imx500_network_higherhrnet_coco.rpk")
-    WINDOW_SIZE_H_W = (480, 640)
-    DETECTION_THRESHOLD = 0.3
+    The pose is estimated by the sensor itself and received in a callback.
+    """
 
     def __init__(
         self,
@@ -22,139 +29,76 @@ class PiCameraController(CameraController):
         allow_hand_control: bool = False,
         allow_body_control: bool = True,
     ):
-        """Initialize Pi Camera controller.
-
-        Args:
-            webcam_show (bool): Whether to show the webcam feed
-            allow_hand_control (bool): Whether to enable hand control
-            allow_body_control (bool): Whether to enable body control
-        """
         super().__init__(webcam_show, allow_hand_control, allow_body_control)
+        assert MODEL_PATH.exists(), f"Model path {MODEL_PATH} does not exist."
+        # (17, 3) array: x, y, confidence. Set by the callback, which may run as soon as
+        # the camera is started
+        self.last_keypoints: Optional[np.ndarray] = None
 
-        # Initialize IMX500 AI Camera
-        assert self.MODEL_PATH.exists(), f"Model path {self.MODEL_PATH} does not exist."
-
-        self.imx500 = IMX500(self.MODEL_PATH)
-        self.intrinsics = self.imx500.network_intrinsics
-        if not self.intrinsics:
-            self.intrinsics = NetworkIntrinsics()
-            self.intrinsics.task = "pose estimation"
-        elif self.intrinsics.task != "pose estimation":
+        self.imx500 = IMX500(MODEL_PATH)
+        intrinsics = self.imx500.network_intrinsics
+        if not intrinsics:
+            intrinsics = NetworkIntrinsics()
+            intrinsics.task = "pose estimation"
+        elif intrinsics.task != "pose estimation":
             raise ValueError("Network is not a pose estimation task")
 
-        # Initialize camera with IMX500
         self.picam2 = Picamera2(self.imx500.camera_num)
         config = self.picam2.create_preview_configuration(
-            controls={"FrameRate": self.intrinsics.inference_rate},
+            controls={"FrameRate": intrinsics.inference_rate},
             buffer_count=12,
         )
-
-        # Setup drawer for visualization
-        if self.webcam_show:
-            categories = self.intrinsics.labels
-            categories = [c for c in categories if c and c != "-"]
-            self.drawer = COCODrawer(
-                categories, self.imx500, needs_rescale_coords=False
-            )
-        else:
-            self.drawer = None
-
-        # Initialize camera
         self.imx500.show_network_fw_progress_bar()
-
-        # Set up pre-callback for AI processing
-        def pre_callback(request):
-            metadata = request.get_metadata()
-            np_outputs = self.imx500.get_outputs(metadata=metadata, add_batch=True)
-            if np_outputs is not None:
-                keypoints, scores, boxes = postprocess_higherhrnet(
-                    outputs=np_outputs,
-                    img_size=self.WINDOW_SIZE_H_W,
-                    img_w_pad=(0, 0),
-                    img_h_pad=(0, 0),
-                    detection_threshold=self.DETECTION_THRESHOLD,
-                    network_postprocess=True,
-                )
-                if scores is not None and len(scores) > 0:
-                    self.last_keypoints = np.reshape(
-                        np.stack(keypoints, axis=0), (len(scores), 17, 3)
-                    )
-                    self.last_boxes = [np.array(b) for b in boxes]
-                    self.last_scores = np.array(scores)
-
-        self.picam2.pre_callback = pre_callback
+        self.picam2.pre_callback = self._update_keypoints
         self.picam2.start(config, show_preview=False)
         self.imx500.set_auto_aspect_ratio()
 
-        # Buffer for position data
-        self.last_boxes = None
-        self.last_scores = None
-        self.last_keypoints = None
+    def _update_keypoints(self, request) -> None:
+        """Camera callback: decode the output of the network for the first person detected."""
+        outputs = self.imx500.get_outputs(
+            metadata=request.get_metadata(), add_batch=True
+        )
+        if outputs is None:
+            return
+        keypoints, scores, _boxes = postprocess_higherhrnet(
+            outputs=outputs,
+            img_size=WINDOW_SIZE_H_W,
+            img_w_pad=(0, 0),
+            img_h_pad=(0, 0),
+            detection_threshold=DETECTION_THRESHOLD,
+            network_postprocess=True,
+        )
+        if scores is not None and len(scores) > 0:
+            self.last_keypoints = np.reshape(keypoints[0], (NUM_KEYPOINTS, 3))
 
-    def get_frame_from_webcam(self):
-        """Get a frame from the camera."""
-        if self.webcam_show:
-            frame = self.picam2.capture_array()
-            return cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        else:
+    def get_frame(self) -> Optional[np.ndarray]:
+        """Frames are only needed for display."""
+        if not self.webcam_show:
             return None
+        return cv2.cvtColor(self.picam2.capture_array(), cv2.COLOR_BGR2RGB)
 
-    def process_frame(self, frame: Optional[np.ndarray] = None):
-        """Process a frame using IMX500 AI capabilities."""
-        if frame is None:
-            height, width = self.WINDOW_SIZE_H_W
-        else:
-            height, width = frame.shape[:2]
+    def detect_position(self, frame: Optional[np.ndarray]) -> Optional[float]:
+        """Average position of the last keypoints, weighted by their confidence."""
+        keypoints = self.last_keypoints
+        if keypoints is None:
+            return None
+        width = WINDOW_SIZE_H_W[1]
+        if frame is not None:
+            for x, y, confidence in keypoints:
+                if confidence > DETECTION_THRESHOLD:
+                    center = (int(width - x), int(y))
+                    cv2.circle(frame, center, 5, (0, 0, 255), -1)
+        weights = keypoints[:, 2]
+        total_weight = weights.sum()
+        if total_weight <= MIN_TOTAL_WEIGHT:
+            return None
+        x = (keypoints[:, 0] * weights).sum() / total_weight
+        mirrored_position = (width - x) / width
+        return float(0.5 + MOTION_AMPLIFICATION * (mirrored_position - 0.5))
 
-        # Process the last available keypoints from the AI callback
-        if (
-            self.last_keypoints is not None
-            and self.last_scores is not None
-            and len(self.last_scores) > 0
-        ):
-
-            # Process keypoints for position tracking
-            xy_array = self.last_keypoints[0, ...]
-            weight = xy_array[..., 2:]
-            total_weight = weight.sum()
-
-            if total_weight > 0.2:
-                xy = np.sum(xy_array * weight, axis=0)
-                xy = xy[0:2] / total_weight
-
-                # Update position with normalization
-                xy_normed_position = np.array([(width - xy[0]) / width, xy[1] / height])
-                self.current_position = xy_normed_position[0]
-                self.current_position = 0.5 + 4.0 * (self.current_position - 0.5)
-
-                # Draw pose keypoints if display is enabled
-                if self.webcam_show and self.drawer is not None:
-                    for kp in self.last_keypoints[0]:
-                        x, y, z = kp
-                        if z > self.DETECTION_THRESHOLD:
-                            cv2.circle(
-                                frame,
-                                (int(width - x), int(y)),
-                                5,
-                                (0, 0, 255),  # BGR format for display
-                                -1,
-                            )
-            else:
-                self.current_position = None
-
-        return frame
-
-    def get_frame_drop_frequency(self) -> int:
-        """Get the frame drop frequency.
-
-        Returns:
-            int: Process every frame since we have hardware acceleration
-        """
-        return 1
-
-    def release_resources(self):
-        """Release camera and cleanup resources."""
-        # Stop camera preview and cleanup
-        if self.picam2 is not None:
-            self.picam2.stop()
-        cv2.destroyAllWindows()
+    def release_resources(self) -> None:
+        """Release the camera, so that it can be opened again by the next game."""
+        self.picam2.stop()
+        self.picam2.close()
+        if self.webcam_show:
+            cv2.destroyAllWindows()
