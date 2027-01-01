@@ -19,6 +19,11 @@ Move in front of the camera (Raspberry Pi AI camera or webcam), or use the arrow
 - 🚂 `python script/launch_single_game.py -g train`: copy the pose drawn on each gate with the arms to let the little train
   go through. Without a camera: hold the space bar.
 
+## Steering with a marker
+For the boat and the motorcycle, print [the markers](docs/marker.pdf) (`script/create_marker.py`),
+cut one out **with its white border**, and glue it on a stick, a plate or a toy steering wheel.
+Show it to the camera and turn it: it takes over as soon as it is detected.
+
 # Setup
 
 ```bash

@@ -16,22 +16,22 @@ ROAD_WIDTH = 12.5  # From the center to the side
 MAX_X = 17.0
 LANES = (-8.0, 0.0, 8.0)
 
-SPEED = 72.0  # units per second
-TURBO_SPEED = 100.0
-GRASS_SPEED = 40.0
-CAR_SPEED = 36.0
+SPEED = 64.0  # units per second
+TURBO_SPEED = 88.0
+GRASS_SPEED = 46.0
+CAR_SPEED = 34.0
 LATERAL_SPEED = 20.0  # With a full lean
 LEAN_INERTIA = 0.22  # seconds
-CENTRIFUGAL = 110.0  # Lateral speed for a curvature of 1, at normal speed
+CENTRIFUGAL = 65.0  # Lateral speed for a curvature of 1, at normal speed
 MAX_CURVE = 0.06
 
-START_TIME = 34.0
-STAGE_TIME = 27.0  # Added at each checkpoint
+START_TIME = 38.0
+STAGE_TIME = 29.0  # Added at each checkpoint
 COINS_FOR_TURBO = 10
 TURBO_DURATION = 4.0
-SAFE_DURATION = 2.2  # After a crash
-COLLISION_X, COLLISION_Z = 4.3, 6.0
-COIN_X = 4.6
+SAFE_DURATION = 3.0  # After a crash
+COLLISION_X, COLLISION_Z = 3.8, 5.0
+COIN_X = 5.5
 
 # Events returned by Race.update
 COIN, TURBO, CRASH, CHECKPOINT, FINISH, TIME_OUT = (
@@ -71,8 +71,8 @@ class Race:
             self.cars.append(
                 Car(position, random.choice(LANES), random.randrange(1000))
             )
-            # More and more cars
-            position += random.uniform(75, 125) - 25 * position / TRACK_LENGTH
+            # More and more cars, but never a lot
+            position += random.uniform(230, 330) - 60 * position / TRACK_LENGTH
         self.coin_positions: List[Tuple[float, float]] = []
         position = 200.0
         while position < TRACK_LENGTH - 200:
@@ -198,7 +198,7 @@ class Race:
             dx, dz = car.x - self.x, car.position - self.position
             if abs(dx) < COLLISION_X and abs(dz) < COLLISION_Z:
                 self.safe = SAFE_DURATION
-                self.speed *= 0.3
+                self.speed *= 0.55
                 self.turbo = 0.0
                 return [CRASH]
         return []

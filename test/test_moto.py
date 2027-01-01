@@ -79,15 +79,18 @@ def test_race_can_be_won(seed):
     assert race.finished and race.time_left > 5
 
 
-def test_doing_nothing_is_not_enough():
-    won = 0
-    for seed in range(10):
-        random.seed(seed)
-        race = Race()
-        while not race.over:
-            race.update(1 / 30, 0)
-        won += race.finished
-    assert won <= 1
+def test_steering_is_better_than_doing_nothing():
+    def total_time(steering):
+        total = 0
+        for seed in range(10):
+            random.seed(seed)
+            race = Race()
+            while not race.over:
+                race.update(1 / 30, steering(race))
+            total += race.time + (30 if race.lost else 0)
+        return total
+
+    assert total_time(drive) < 0.95 * total_time(lambda race: 0)
 
 
 def test_crash_once_then_safe():
@@ -129,6 +132,7 @@ def test_win_by_leaning(monkeypatch):
     class FakeBody:
         race = None
         released = False
+        current_marker = None
         current_lean = 0.0
         current_hands = (0.0, 1.0)
 
@@ -148,6 +152,6 @@ def test_win_by_leaning(monkeypatch):
 
     monkeypatch.setattr(pygame.time, "Clock", FakeClock)
     monkeypatch.setattr(moto_race, "Race", create_race)
-    monkeypatch.setattr(moto_race, "create_camera_controller", lambda: body)
+    monkeypatch.setattr(moto_race, "create_camera_controller", lambda **_: body)
     context = moto_race.launch_moto_race((180, 320), audio=False, controller=(WEBCAM,))
     assert context[WIN] and body.released

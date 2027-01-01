@@ -5,6 +5,7 @@ from typing import Optional, Tuple
 
 import pygame
 
+from quatro.control.camera.marker import angle_difference
 from quatro.engine.smoothing import SmoothFollower
 
 CALIBRATION_DURATION = 2.0  # seconds
@@ -12,6 +13,9 @@ MAX_NEUTRAL_LEAN = 8.0  # degrees. The camera may not be perfectly straight
 # With the hands on imaginary handlebars, the trunk only helps
 HANDS_DEAD_ZONE, HANDS_MAX_TILT = 6.0, 45.0  # degrees
 TRUNK_BONUS = 0.3
+# Marker used as a steering wheel
+MARKER_DEAD_ZONE, MARKER_MAX_ANGLE = 4.0, 50.0  # degrees
+MARKER_SAMPLES = 15  # Number of game frames to find out which side is up
 # Without the hands
 SOFT_DEAD_ZONE, SOFT_MAX_LEAN = 4.0, 28.0  # degrees
 LOST_PLAYER_DELAY = 1.5  # seconds before considering that the player has left
@@ -59,6 +63,9 @@ class LeanControl:
         self.samples = []
         self.calibration = 0.0  # Duration
         self.missing = 0.0  # Time without seeing the player
+        self.marker_samples = []
+        self.marker_neutral = None  # Angle of the marker when going straight
+        self.marker_angle = None  # Relative to the neutral one, None if not visible
 
     @property
     def ready(self) -> bool:
@@ -73,11 +80,17 @@ class LeanControl:
         if self.body_control is not None:
             self.body_control.process_webcam()
             lean = self.body_control.current_lean
-            self.missing = self.missing + dt if lean is None else 0.0
-            if lean is not None and not self.ready:
+            self._update_marker()
+            visible = lean is not None or self.marker_angle is not None
+            self.missing = 0.0 if visible else self.missing + dt
+            if visible and not self.ready:
                 self._calibrate(lean, dt)
             elif self.ready:
-                if self.use_hands:
+                if self.marker_angle is not None:
+                    target = steering_from_lean(
+                        self.marker_angle, 0.0, MARKER_DEAD_ZONE, MARKER_MAX_ANGLE
+                    )
+                elif self.use_hands:
                     hands = self.body_control.current_hands
                     target = steering_from_hands(hands, lean, self.neutral)
                 else:
@@ -91,9 +104,25 @@ class LeanControl:
                 self.calibration = CALIBRATION_DURATION
         self.steering = self.follower.update(self.steering, target, dt)
 
-    def _calibrate(self, lean: float, dt: float) -> None:
+    def _update_marker(self) -> None:
+        """The marker may be glued in any direction: top, bottom, left or right up."""
+        angle = self.body_control.current_marker
+        if angle is None:
+            self.marker_angle = None
+            return
+        if self.marker_neutral is None:
+            self.marker_samples.append(round(angle / 90) % 4 * 90)
+            if len(self.marker_samples) < MARKER_SAMPLES:
+                return
+            votes = self.marker_samples
+            self.marker_neutral = max(set(votes), key=votes.count)
+        self.marker_angle = angle_difference(angle, self.marker_neutral)
+
+    def _calibrate(self, lean: Optional[float], dt: float) -> None:
         """The player stands straight at the beginning."""
-        self.samples.append(lean)
         self.calibration += dt
+        if lean is None:  # Only the marker is visible
+            return
+        self.samples.append(lean)
         median = sorted(self.samples)[len(self.samples) // 2]
         self.neutral = min(max(median, -MAX_NEUTRAL_LEAN), MAX_NEUTRAL_LEAN)

@@ -102,3 +102,19 @@ def draw_victory(screen: pygame.Surface, stars: int, text: str) -> None:
         pygame.draw.polygon(screen, (120, 70, 20), points, max(2, round(5 * zoom)))
     image = get_font(round(80 * zoom)).render(text, True, (40, 34, 70))
     screen.blit(image, image.get_rect(center=center + (0, 110 * zoom)))
+
+
+def draw_marker_status(screen: pygame.Surface, angle: float) -> None:
+    """Small handlebars in the corner: the marker held by the player is detected."""
+    zoom = screen.get_height() / 1280
+    center = pygame.Vector2(80 * zoom, screen.get_height() - 80 * zoom)
+    pygame.draw.circle(screen, (40, 34, 70), center, 62 * zoom)
+    pygame.draw.circle(screen, (110, 220, 140), center, 62 * zoom, round(6 * zoom) or 1)
+
+    def turn(x, y):
+        return center + pygame.Vector2(x, y).rotate(angle) * zoom
+
+    pygame.draw.line(screen, WHITE, turn(-46, 0), turn(46, 0), round(10 * zoom) or 1)
+    for color, half in ((WHITE, 22), ((40, 34, 70), 16), (WHITE, 7)):
+        corners = ((-half, -half), (half, -half), (half, half), (-half, half))
+        pygame.draw.polygon(screen, color, [turn(x, y) for x, y in corners])
