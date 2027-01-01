@@ -229,14 +229,14 @@ def _draw_legs_moving(drawing: _Drawing, height: float, angle: float) -> None:
     ground = 262.0
     hips = 190.0 - height
     feet = ground - max(height, 0.0)
-    knee = 14 + 0.9 * max(-height, 0.0)
+    knee = 14 + 0.75 * max(-height, 0.0)
     arms = _arms(angle, angle)
     shoulders = hips - 62
     for side in (-1, 1):
         points = [
             (150 + side * 11, hips),
             (150 + side * knee, (hips + feet) / 2),
-            (150 + side * 13, feet),
+            (150 + side * (13 + 0.25 * max(-height, 0.0)), feet),
         ]
         drawing.line(points, BODY, 21)
     drawing.line([(150, shoulders + 12), (150, hips)], BODY, 52)
@@ -252,16 +252,16 @@ def _draw_legs_moving(drawing: _Drawing, height: float, angle: float) -> None:
 
 def _draw_crouch_jump(drawing: _Drawing, phase: float) -> None:
     if phase < 0.5:
-        height = -46 * _ease(phase / 0.25)
+        height = -34 * _ease(phase / 0.25)
     else:
-        height = -46 + 98 * math.sin(math.pi * min((phase - 0.5) / 0.4, 1.0))
+        height = -34 + 86 * math.sin(math.pi * min((phase - 0.5) / 0.4, 1.0))
         height = max(height, 0.0) if phase > 0.8 else height
     _draw_legs_moving(drawing, height, 30 + max(height, 0) * 1.6)
 
 
 def _draw_crouch(drawing: _Drawing, phase: float) -> None:
     down = _ease(0.5 - 0.9 * math.cos(2 * math.pi * phase))
-    _draw_legs_moving(drawing, -50 * down, 28)
+    _draw_legs_moving(drawing, -36 * down, 28)
 
 
 def _draw_swim(drawing: _Drawing, phase: float) -> None:
