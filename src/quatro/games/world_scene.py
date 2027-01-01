@@ -7,7 +7,6 @@ from typing import Optional, Sequence
 import pygame
 
 from quatro.control.body_motion import BodyMotion
-from quatro.control.camera.fake import FakeBody
 from quatro.engine.scene import Scene
 from quatro.graphics.hud import draw_victory
 from quatro.graphics.particles import Particles
@@ -126,6 +125,3 @@ class WorldScene(Scene):
             draw_pictogram(self.screen, WHERE)
         elif self.hint and self.hint_time > 0:
             draw_pictogram(self.screen, self.hint, 0.87, 0.75)
-
-    def autopilot(self, body: FakeBody) -> None:
-        """Play well: set the position of an imaginary player. For the tests and previews"""

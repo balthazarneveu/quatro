@@ -473,7 +473,7 @@ def handle_events(events, race: Race, view: RoadView) -> None:
 
 
 class MotoScene(Scene):
-    MUSIC = "groovy_shake"
+    MUSIC = "music_moto"
     SOUNDS = ("beep", "win", "rock_hits_lion", "booing", "shimmer_win")
     GOAL = "moto"
 

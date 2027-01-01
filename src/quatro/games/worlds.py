@@ -4,7 +4,8 @@ from dataclasses import dataclass
 from importlib import import_module
 from typing import Type
 
-from quatro.engine.scene import Scene
+from quatro.control.camera import create_camera_controller
+from quatro.engine.scene import Scene, run_scene
 
 
 @dataclass(frozen=True)
@@ -14,21 +15,27 @@ class World:
     module: str
     class_name: str
     color: tuple  # Of the light coming from its door
+    active: bool  # Physical: to alternate with the quieter ones
 
     def load_class(self) -> Type[Scene]:
         return getattr(import_module(f"quatro.games.{self.module}"), self.class_name)
 
 
 WORLDS = {
-    "moto": World("moto_race", "MotoScene", (255, 120, 90)),
-    "train": World("pose_train", "TrainScene", (255, 200, 90)),
-    "bunny": World("running_bunny", "BunnyScene", (255, 236, 150)),
-    "fruit": World("fruit_ninja", "FruitScene", (255, 90, 110)),
-    "unicorn": World("unicorn", "UnicornScene", (255, 150, 230)),
-    "butterfly": World("butterfly", "ButterflyScene", (190, 130, 255)),
-    "penguin": World("penguin", "PenguinScene", (150, 220, 255)),
-    "turtle": World("turtle", "TurtleScene", (70, 220, 200)),
-    "frog": World("frog", "FrogScene", (130, 230, 100)),
-    "fireflies": World("fireflies", "FirefliesScene", (255, 240, 120)),
-    "rocket": World("rocket", "RocketScene", (110, 130, 255)),
+    "moto": World("moto_race", "MotoScene", (255, 120, 90), False),
+    "train": World("pose_train", "TrainScene", (255, 200, 90), True),
+    "bunny": World("running_bunny", "BunnyScene", (255, 236, 150), False),
+    "fruit": World("fruit_ninja", "FruitScene", (255, 90, 110), True),
+    "unicorn": World("unicorn", "UnicornScene", (255, 150, 230), True),
+    "butterfly": World("butterfly", "ButterflyScene", (190, 130, 255), True),
+    "penguin": World("penguin", "PenguinScene", (150, 220, 255), False),
+    "turtle": World("turtle", "TurtleScene", (70, 220, 200), True),
+    "frog": World("frog", "FrogScene", (130, 230, 100), True),
+    "fireflies": World("fireflies", "FirefliesScene", (255, 240, 120), False),
+    "rocket": World("rocket", "RocketScene", (110, 130, 255), False),
 }
+
+
+def launch_world(name: str, **options) -> dict:
+    """Play a single world. Options: see run_scene"""
+    return run_scene(WORLDS[name].load_class(), create_camera_controller, **options)

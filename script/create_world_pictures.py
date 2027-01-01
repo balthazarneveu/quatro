@@ -1,0 +1,61 @@
+"""Round pictures of the worlds, shown in the magic tunnel: taken from the games themselves.
+
+python script/create_world_pictures.py unicorn
+"""
+
+import argparse
+import os
+import random
+
+os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+
+import pygame  # noqa: E402
+
+from quatro.control.camera.fake import FakeBody  # noqa: E402
+from quatro.games.adventure import PICTURES  # noqa: E402
+from quatro.games.worlds import WORLDS  # noqa: E402
+
+SIZE = 300
+DT = 1 / 30
+# Time of the picture in seconds, center and width relative to the width of the screen
+VIEWS = {
+    "moto": (4.0, 0.5, 0.95, 0.8),
+    "train": (6.5, 0.5, 0.9, 1.0),
+    "bunny": (6.0, 0.5, 1.15, 0.75),
+    "fruit": (1.0, 0.5, 0.92, 0.6),
+}
+DEFAULT_VIEW = (9.0, 0.5, 1.0, 0.9)
+
+
+def take_picture(name: str) -> pygame.Surface:
+    time, x, y, width = VIEWS.get(name, DEFAULT_VIEW)
+    random.seed(3)
+    screen = pygame.display.set_mode((720, 1280))
+    body = FakeBody()
+    scene = WORLDS[name].load_class()(screen, body, short=True)
+    for _ in range(round(time / DT)):
+        scene.autopilot(body)
+        body.step(DT)
+        scene.update(DT)
+    scene.draw()
+    rect = pygame.Rect(0, 0, width * 720, width * 720)
+    rect.center = (x * 720, y * 720)
+    view = pygame.Surface(rect.size)
+    view.blit(screen, (0, 0), rect)
+    image = pygame.transform.smoothscale(view, (SIZE, SIZE)).convert_alpha()
+    mask = pygame.Surface((4 * SIZE, 4 * SIZE), pygame.SRCALPHA)
+    pygame.draw.circle(mask, (255, 255, 255), (2 * SIZE, 2 * SIZE), 2 * SIZE)
+    mask = pygame.transform.smoothscale(mask, (SIZE, SIZE))
+    image.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
+    return image
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("worlds", nargs="*", default=list(WORLDS))
+    args = parser.parse_args()
+    pygame.init()
+    PICTURES.mkdir(exist_ok=True)
+    for world in args.worlds:
+        pygame.image.save(take_picture(world), PICTURES / f"{world}.png")

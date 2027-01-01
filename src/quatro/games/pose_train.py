@@ -653,7 +653,7 @@ class Guide:
 
 
 class TrainScene(Scene):
-    MUSIC = "chill_music"
+    MUSIC = "music_train"
     SOUNDS = ("whistle", "win", "combo", "shimmer_win")
     GOAL = "same_pose"
     GO_SOUND = "whistle"

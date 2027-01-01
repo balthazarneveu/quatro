@@ -574,7 +574,7 @@ def create_fruit_lights(screen: pygame.Surface) -> Lights:
 
 
 class FruitScene(Scene):
-    MUSIC = "groovy_shake"
+    MUSIC = "music_fruit"
     SOUNDS = (
         "slice_0",
         "slice_1",

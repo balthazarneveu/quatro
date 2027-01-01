@@ -1,0 +1,158 @@
+"""The chain of worlds, with an imaginary player and very simple worlds"""
+
+import random
+
+import pygame
+import pytest
+
+from quatro.control.camera.fake import DOWN, UP, FakeBody
+from quatro.engine.scene import Scene
+from quatro.games import adventure as module
+from quatro.games.adventure import CHOOSE, FINALE, PLAY, Adventure, choose_doors
+from quatro.games.worlds import WORLDS
+from quatro.sound.sound import toggle_audio
+
+DT = 1 / 30
+WORLD_NAMES = ("moto", "turtle", "frog")
+
+
+class TinyWorld(Scene):
+    created = []
+    duration = 1.0
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.time = 0.0
+        self.created.append(self)
+
+    def update(self, dt, keys=None):
+        self.time += dt
+        self.finished = self.time > self.duration
+
+    def draw(self):
+        self.screen.fill((0, 200, 0))
+
+
+class BrokenWorld(TinyWorld):
+    def __init__(self, *args, **kwargs):
+        raise ValueError("Broken")
+
+
+class Game:
+    def __init__(self, worlds=WORLD_NAMES):
+        self.body = FakeBody()
+        screen = pygame.display.set_mode((180, 320))
+        self.adventure = Adventure(screen, lambda: self.body, False, worlds)
+        self.time = 0.0
+
+    def play(self, until, limit=60.0, act=None):
+        """until: phase"""
+        adventure, start = self.adventure, self.time
+        while adventure.phase != until and not adventure.finished:
+            self.time += DT
+            assert self.time < start + limit
+            if act:
+                act(self.body)
+            self.body.step(DT)
+            if adventure.loader is not None:
+                adventure.loader.join()
+            adventure.update(DT)
+            if round(self.time / DT) % 5 == 0:
+                adventure.draw()
+
+
+def raise_hand(side):
+    def act(body):
+        body.hands = (UP[0], DOWN[1]) if side == 0 else (DOWN[0], UP[1])
+
+    return act
+
+
+@pytest.fixture(autouse=True)
+def tiny_worlds(monkeypatch):
+    random.seed(0)
+    pygame.init()
+    toggle_audio(False)
+    TinyWorld.created = []
+    TinyWorld.duration = 1.0
+    monkeypatch.setattr("quatro.games.worlds.World.load_class", lambda _: TinyWorld)
+    yield
+    toggle_audio(True)
+
+
+def test_visit_all_the_worlds():
+    game = Game()
+    game.play("nothing", 120, raise_hand(1))
+    adventure = game.adventure
+    assert adventure.finished and adventure.won
+    assert sorted(adventure.visited) == sorted(WORLD_NAMES)
+    scenes = TinyWorld.created
+    assert len(scenes) == 3 and adventure.score == 3
+    assert all(scene.short and scene.body_control is game.body for scene in scenes)
+    assert not any(scene.countdown.running for scene in scenes)
+    adventure.release()
+    assert game.body.released
+
+
+@pytest.mark.parametrize("side", [0, 1])
+def test_choose_with_the_hand(side):
+    game = Game()
+    game.play(CHOOSE)
+    doors = list(game.adventure.doors)
+    game.play(PLAY, 9, raise_hand(side))
+    assert game.adventure.world == doors[side]
+
+
+def test_choose_by_moving():
+    game = Game()
+    game.play(CHOOSE)
+    doors = list(game.adventure.doors)
+    game.body.side = -0.8
+    game.play(PLAY, 9)
+    assert game.adventure.world == doors[0]
+
+
+def test_the_star_chooses_when_nobody_moves():
+    game = Game()
+    game.play(PLAY, 20)
+    assert game.adventure.world in WORLD_NAMES
+
+
+def test_wait_for_the_player():
+    game = Game()
+    game.play(CHOOSE)
+    game.body.visible = False
+    with pytest.raises(AssertionError):
+        game.play(PLAY, 30)
+    assert game.adventure.phase == CHOOSE
+
+
+def test_broken_world_is_skipped(monkeypatch, capsys):
+    classes = iter([BrokenWorld, TinyWorld, TinyWorld])
+    monkeypatch.setattr("quatro.games.worlds.World.load_class", lambda _: next(classes))
+    game = Game()
+    game.play(FINALE, 120)
+    assert len(game.adventure.visited) == 2
+    assert "Broken" in capsys.readouterr().err
+
+
+def test_endless_world_is_left(monkeypatch):
+    monkeypatch.setattr(module, "MAX_WORLD_TIME", 3.0)
+    TinyWorld.duration = 1000.0
+    game = Game(("moto",))
+    game.play(FINALE, 40)
+    assert game.adventure.visited == ["moto"]
+
+
+def test_physical_and_quiet_worlds_alternate():
+    for _ in range(20):
+        first, second = choose_doors(list(WORLDS))
+        assert WORLDS[first].active != WORLDS[second].active
+    assert choose_doors(["moto"]) == ["moto"]
+    assert set(choose_doors(["moto", "bunny"])) == {"moto", "bunny"}
+
+
+def test_quit_while_loading():
+    game = Game()
+    game.adventure.release()
+    assert game.body.released

@@ -8,6 +8,8 @@
 # Games
 Move in front of the camera (Raspberry Pi AI camera or webcam), or use the arrow keys.
 
+- 🌈 `python script/launch_single_game.py -g adventure`: **the magic adventure** chains 11 worlds of about one minute, without
+  any interruption. Between two worlds, a little star flies through a tunnel: raise a hand to choose the next door. Everything ends with fireworks.
 - 🦁 `python script/launch_single_game.py -g lion`: collect water, move left and right.
 - 🐰 `python script/launch_single_game.py -g bunny`: collect carrots, move left and right.
 - ⛵ `python script/launch_single_game.py -g boat`: **lean** to steer the boat, rescue the animals
@@ -19,6 +21,12 @@ Move in front of the camera (Raspberry Pi AI camera or webcam), or use the arrow
 - 🚂 `python script/launch_single_game.py -g train`: copy the pose drawn on each gate with the arms to let the little train
   go through. A day trip of about 3 minutes: 20 gates, 4 landscapes, and a friend gets on at each station.
   Without a camera: hold the space bar.
+- The other worlds of the adventure can also be played alone, a bit longer:
+  🦄 `unicorn` (move, raise the arms to leap), 🦋 `butterfly` (flap the arms), 🐧 `penguin` (move, crouch to go faster),
+  🐢 `turtle` (swim with the arms), 🐸 `frog` (crouch, then jump), ✨ `fireflies` (light up the forest with the hands),
+  🚀 `rocket` (raise the arms to go faster).
+
+Add a world: see `src/quatro/games/world_scene.py`, `src/quatro/games/worlds.py` and `script/preview_scene.py`.
 
 Add `--voice` to hear the instructions in French, for the children who can't read yet: see `script/create_voice.py`. The voice was
 trained on the [SIWIS database](https://datashare.is.ed.ac.uk/handle/10283/2353) (CC BY 4.0).

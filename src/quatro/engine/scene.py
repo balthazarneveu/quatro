@@ -85,6 +85,9 @@ class Scene(ABC):
     def draw(self) -> None:
         """Draw the whole screen"""
 
+    def autopilot(self, body) -> None:
+        """Play well: set the position of a FakeBody. For the tests and previews"""
+
 
 def run_scene(
     scene_class: Callable[..., Scene],
@@ -97,8 +100,6 @@ def run_scene(
     log_performance: bool = False,
 ) -> dict:
     """Play a single game, in its own window"""
-    performance_tracker = PerformanceTracker() if log_performance else None
-    context = {WIN: False, SCORE: 0}
     screen = init_screen(resolution)
     toggle_audio(audio)
     voice.reset(scene_class.MUSIC)
@@ -113,33 +114,40 @@ def run_scene(
         )
         scene.debug = debug
         play_sound(scene.MUSIC, loop=-1)
-        key_debouncer = KeyDebouncer(cooldown_ms=200)
-        clock = pygame.time.Clock()
-        dt = 0.0
-        pause = False
-        running = True
-        while running:
-            keys = pygame.key.get_pressed()
-            running = handle_quit(keys, context)
-            if keyboard and key_debouncer.is_key_pressed(pygame.K_p, keys=keys):
-                pause = not pause
-                pause_all_sounds(pause)
-            if not pause:
-                voice.update(dt)
-                scene.update(dt, keys if keyboard else None)
-            scene.draw()
-            if pause:
-                draw_banner(screen, "PAUSE")
-            if scene.finished:
-                running = False
-                context[WIN] = scene.won
-            if performance_tracker:
-                performance_tracker.track_performance()
-            pygame.display.flip()
-            dt = min(clock.tick(60) / 1000, MAX_DT)
-        context[SCORE] = scene.score
+        return play_scene(scene, log_performance)
     finally:
         stop_all_sounds()
         if body_control is not None:
             body_control.release_resources()
+
+
+def play_scene(scene: Scene, log_performance: bool = False) -> dict:
+    """Until it's finished, or until the user quits"""
+    performance_tracker = PerformanceTracker() if log_performance else None
+    context = {WIN: False, SCORE: 0}
+    key_debouncer = KeyDebouncer(cooldown_ms=200)
+    clock = pygame.time.Clock()
+    dt = 0.0
+    pause = False
+    running = True
+    while running:
+        keys = pygame.key.get_pressed()
+        running = handle_quit(keys, context)
+        if scene.keyboard and key_debouncer.is_key_pressed(pygame.K_p, keys=keys):
+            pause = not pause
+            pause_all_sounds(pause)
+        if not pause:
+            voice.update(dt)
+            scene.update(dt, keys if scene.keyboard else None)
+        scene.draw()
+        if pause:
+            draw_banner(scene.screen, "PAUSE")
+        if scene.finished:
+            running = False
+            context[WIN] = scene.won
+        if performance_tracker:
+            performance_tracker.track_performance()
+        pygame.display.flip()
+        dt = min(clock.tick(60) / 1000, MAX_DT)
+    context[SCORE] = scene.score
     return context

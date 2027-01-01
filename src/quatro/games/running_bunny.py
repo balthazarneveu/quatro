@@ -378,7 +378,7 @@ def update_fall(player: Bunny, particles: Particles, dt: float) -> None:
 
 
 class BunnyScene(Scene):
-    MUSIC = "chill_music"
+    MUSIC = "music_bunny"
     SOUNDS = ("beep", "booing", "bounce", "win", "shimmer_win")
     GOAL = "bunny"
     LOADING_COLOR = (20, 30, 60)
