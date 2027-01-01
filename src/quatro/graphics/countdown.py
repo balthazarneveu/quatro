@@ -6,8 +6,9 @@ from typing import List, Optional, Sequence, Tuple
 import pygame
 
 from quatro.graphics.canvas import Canvas
-from quatro.graphics.hud import draw_banner, render_text
+from quatro.graphics.hud import render_text
 from quatro.graphics.particles import Particles
+from quatro.graphics.pictograms import draw_pictogram
 from quatro.sound.sound import play_sound
 from quatro.sound.voice import voice
 
@@ -18,7 +19,7 @@ LEAVE_DURATION = 0.3  # At the end of GO_DURATION, the lights go up
 COUNT_SOUND, GO_SOUND = "count", "count_go"
 COUNTDOWN_SOUNDS = (COUNT_SOUND, GO_SOUND)
 SPOKEN = ("three", "two", "one", "go")
-DIGIT_Y, TEXT_Y = 0.465, 0.8  # Relative to the height of the screen
+DIGIT_Y = 0.465  # Relative to the height of the screen
 
 RED, ORANGE, GREEN = (255, 62, 56), (255, 176, 36), (74, 226, 104)
 YELLOW = (255, 236, 170)
@@ -264,7 +265,7 @@ class Countdown:
             for center in self.lights.centers:
                 self.particles.burst(center, CONFETTI, 22, 520 * zoom, 9 * zoom, 0.9)
 
-    def draw(self, text: str = "") -> None:
+    def draw(self, pictogram: str = "") -> None:
         """Draw the lights, the digit, and what the player has to do"""
         if not self.visible:
             return
@@ -281,6 +282,5 @@ class Countdown:
             _draw_pop(self.screen, str(COUNT - self.step), color, 260, self.age)
         else:
             _draw_pop(self.screen, "PARTEZ !", color, 180, self.age)
-        if text and self.running:
-            size = round(84 * self.screen.get_height() / 1280)
-            draw_banner(self.screen, text, size, TEXT_Y)
+        if pictogram and self.running:
+            draw_pictogram(self.screen, pictogram)

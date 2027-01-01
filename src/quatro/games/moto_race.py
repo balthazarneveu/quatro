@@ -43,6 +43,13 @@ from quatro.graphics.hud import (
     get_font,
 )
 from quatro.graphics.particles import Particles
+from quatro.graphics.pictograms import (
+    HOLD_HANDLEBARS,
+    TIME_OUT as CLOCK,
+    TURN_HANDLEBARS,
+    WHERE,
+    draw_pictogram,
+)
 from quatro.sound.sound import (
     pause_all_sounds,
     play_sound,
@@ -63,7 +70,6 @@ HORIZON = 0.4  # Relative to the height of the screen
 DRAW_SEGMENTS = 68
 BIKE_WIDTH = 7.2
 MAX_TILT = 30  # degrees
-MESSAGE_DURATION = 2.0
 END_DURATION = 7.0
 STAR_TIMES = (103.0, 115.0)  # Less than this for 3 stars, 2 stars
 
@@ -452,25 +458,23 @@ def count_stars(duration: float) -> int:
     return 3 - sum(duration > limit for limit in STAR_TIMES)
 
 
-def handle_events(events, race: Race, view: RoadView) -> Optional[str]:
-    """Sounds and effects. Returns a message to display"""
+def handle_events(events, race: Race, view: RoadView) -> None:
+    """Sounds and effects"""
     x, y = view.bike_position
     position = x, y - 130 * view.zoom
-    message = None
     for event in events:
         if event == COIN:
             play_sound("beep")
             view.particles.burst(position, GOLD, 8, 300 * view.zoom, 7, 0.4)
         elif event == TURBO:
             play_sound("win")
-            message = "TURBO !"
+            view.particles.burst(position, CONFETTI, 30, 700 * view.zoom, 9, 0.7)
             voice.say("turbo", now=True)
         elif event == CRASH:
             play_sound("rock_hits_lion")
             view.particles.burst(position, SMOKE, 40, 600 * view.zoom, 12, 0.9)
         elif event == CHECKPOINT:
             play_sound("win")
-            message = f"{THEMES[race.stage].name} !"
             view.particles.burst(position, CONFETTI, 50, 700 * view.zoom, 10, 1.0)
         elif event == FINISH:
             play_sound("shimmer_win")
@@ -478,7 +482,6 @@ def handle_events(events, race: Race, view: RoadView) -> Optional[str]:
         elif event == TIME_OUT:
             play_sound("booing")
             voice.say("time_out", now=True)
-    return message
 
 
 def launch_moto_race(
@@ -509,7 +512,7 @@ def launch_moto_race(
     key_debouncer = KeyDebouncer(cooldown_ms=200)
     clock = pygame.time.Clock()
     dt = 0.0
-    message, message_time = "TOURNE AVEC\nLES MAINS !", 4.0
+    hint_time = 4.0
     end_time = 0.0
     pause = False
     running = True
@@ -531,18 +534,13 @@ def launch_moto_race(
                 voice.remind("hold_handlebars")
             countdown.update(dt, playing, control.ready)
             racing = playing and not countdown.running
-            new_message = handle_events(
-                race.update(dt, control.steering, racing), race, view
-            )
-            if new_message:
-                message, message_time = new_message, MESSAGE_DURATION
+            handle_events(race.update(dt, control.steering, racing), race, view)
             view.update(race, dt)
 
         view.draw(race)
         view.draw_hud(race)
         if control.marker_angle is not None:
             draw_marker_status(screen, control.marker_angle)
-        size = round(92 * view.zoom)
         if pause:
             draw_banner(screen, "PAUSE")
         elif race.over:
@@ -556,17 +554,17 @@ def launch_moto_race(
                     )
                     view.particles.burst(position, CONFETTI, 40, 500, 9, 1.2)
             else:
-                draw_banner(screen, "TEMPS\nÉCOULÉ !", round(130 * view.zoom))
+                draw_pictogram(screen, CLOCK, 0.4, 1.5)
             if end_time > END_DURATION:
                 running = False
                 context[WIN] = race.finished
         elif countdown.visible:
-            countdown.draw("TIENS LE\nGUIDON !" if playing else "OÙ ES-TU ?")
+            countdown.draw(HOLD_HANDLEBARS if playing else WHERE)
         elif not control.player_visible:
-            draw_banner(screen, "OÙ ES-TU ?", size)
-        elif message_time > 0:
-            message_time -= dt
-            draw_banner(screen, message, size)
+            draw_pictogram(screen, WHERE)
+        elif hint_time > 0:
+            hint_time -= dt
+            draw_pictogram(screen, TURN_HANDLEBARS, 0.87, 0.75)
         if debug:
             text = f"{control.steering:.2f} neutral {control.neutral:.1f}"
             screen.blit(get_font(36).render(text, True, (255, 0, 0)), (10, 300))

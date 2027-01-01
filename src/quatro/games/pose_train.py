@@ -41,8 +41,9 @@ from quatro.graphics.countdown import (
     create_railway_signal,
     draw_loading,
 )
-from quatro.graphics.hud import draw_banner, draw_victory, get_font, render_text
+from quatro.graphics.hud import draw_banner, draw_victory, get_font
 from quatro.graphics.particles import Particles
+from quatro.graphics.pictograms import SHOW_HANDS, WHERE, draw_pictogram
 from quatro.sound.sound import (
     pause_all_sounds,
     play_sound,
@@ -619,34 +620,17 @@ class TrainView:
         pygame.draw.circle(self.screen, DARK, (x, y), 19 * zoom)
         pygame.draw.circle(self.screen, (228, 62, 66), (x, y), 14 * zoom)
 
-    def draw_hint(self, text: str) -> None:
-        """At the bottom, as the door has to stay visible"""
-        lines = text.split("\n")
-        for index, line in enumerate(lines):
-            y = 0.87 - 0.06 * (len(lines) - 1 - index)
-            self._text(line, 84, WHITE, y)
-
-    def _text(self, text: str, size: float, color, y: float) -> None:
-        image = render_text(text, round(size * self.zoom), color)
-        if image.get_width() > self.width:
-            image = render_text(text, round(0.75 * size * self.zoom), color)
-        center = self.width / 2, y * self.height
-        self.screen.blit(image, image.get_rect(center=center))
-
 
 def count_stars(num_perfect: int) -> int:
     return 1 + sum(num_perfect >= limit for limit in STAR_GATES)
 
 
 def choose_hint(control: PoseControl, world: TrainWorld) -> Optional[str]:
-    """Only when the camera can't see the player: for the adults.
-
-    The rest is shown without any text, as the children can't read yet.
-    """
+    """Pictogram, only when the camera can't see the player"""
     if not control.player_visible:
-        return "OÙ ES-TU ?"
+        return WHERE
     if world.waiting > 2 and not (control.arms_visible or world.gate.pose.profile):
-        return "MONTRE\nTES BRAS !"
+        return SHOW_HANDS
     return None
 
 
@@ -771,7 +755,7 @@ def launch_pose_train(
         elif countdown.visible:
             countdown.draw(hint or "")
         elif hint:
-            view.draw_hint(hint)
+            draw_pictogram(screen, hint)
         if debug:
             angles = []
             for side, arm in enumerate(control.pose.arms):

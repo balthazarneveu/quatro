@@ -42,6 +42,8 @@ from quatro.graphics.countdown import (
 )
 from quatro.graphics.hud import draw_banner, draw_victory, get_font, render_text
 from quatro.graphics.particles import Particles
+from quatro.graphics.pictograms import TIME_OUT as CLOCK
+from quatro.graphics.pictograms import SHOW_HANDS, TWO_PLAYERS, WHERE, draw_pictogram
 from quatro.sound.sound import (
     pause_all_sounds,
     play_sound,
@@ -69,6 +71,8 @@ SHADOW = (84, 52, 44)  # Of the player on the wall
 HEADBANDS = ((226, 60, 64), (60, 176, 96))  # One color for each player
 NUM_STRIPS = 32
 DRYING = 18  # Opacity of the clean wall over the stains, twice per second
+DRAWINGS = (WHERE, SHOW_HANDS)  # Hints which are pictograms
+DEMO_DURATION = 1.8  # Of the hand slicing the watermelon
 MESSAGE_DURATION = 1.6
 COUNTDOWN_FRUITS = ("strawberry", "orange", "kiwi")
 END_DURATION = 8.0
@@ -163,6 +167,10 @@ class FruitView:
                 for _ in range(2)
             ]
         self.sprites[BOMB] = RotatingSprite(fruit_sprites.create_bomb(), self.zoom)
+        icon = fruit_sprites.create_fruit("watermelon")
+        self.fruit_icon = pygame.transform.rotozoom(
+            icon, 0, 90 * self.zoom / icon.get_height()
+        )
         back, front = fruit_sprites.create_glass()
         self.glasses = {}
         for scale in (1.0, 2.2):  # While playing, and for the victory
@@ -198,9 +206,8 @@ class FruitView:
             if event.value > 1:
                 self._add_text(f"+{event.value}", 90, (255, 236, 120), event)
         elif event.name == COMBO:
-            text = "COMBO D'ÉQUIPE !" if event.team else f"COMBO x{event.kind} !"
-            size = 92 if event.team else 104
-            self._add_text(text, size, (255, 220, 70), event)
+            size = 190 if event.team else 140
+            self._add_text(f"x{event.kind} !", size, (255, 220, 70), event)
             colors = list(JUICE.values())
             for index in range(event.value):
                 self.drops.append([*position, -0.1 * index, random.choice(colors)])
@@ -208,7 +215,6 @@ class FruitView:
         elif event.name == EXPLOSION:
             self.shake = 0.5
             self.particles.burst(position, SMOKE, 45, 700 * zoom, 18, 0.9)
-            self._add_text("BOUM !", 120, (255, 110, 80), event)
             if event.value:  # Negative
                 del self.juices[event.value :]
         elif event.name == FRENZY:
@@ -464,27 +470,53 @@ class FruitView:
     def draw_contributions(self, world: FruitWorld, y: float) -> None:
         """Number of fruits. Two players: 30 + 25 = 55, as they win together"""
         zoom = self.zoom
-        if 0 in world.contributions:
-            text = f"{world.sliced} fruits tranchés"
-            self._text(text, 76, WHITE, (self.width / 2, y))
-            return
         first, second = world.contributions
         light = [tuple(c + (255 - c) // 3 for c in color) for color in HEADBANDS]
         parts = [(str(first), light[0]), ("+", WHITE), (str(second), light[1])]
-        parts.append((f"= {world.sliced} fruits !", WHITE))
+        parts.append((f"= {world.sliced}", WHITE))
+        if 0 in world.contributions:
+            parts = [(str(world.sliced), WHITE)]
         images = [render_text(text, round(84 * zoom), color) for text, color in parts]
+        images.append(self.fruit_icon)
         space = 16 * zoom
-        width = sum(image.get_width() for image in images) + 3 * space
+        width = sum(image.get_width() for image in images) + (len(images) - 1) * space
         x = (self.width - width) / 2
         for image in images:
             self.screen.blit(image, image.get_rect(midleft=(x, y)))
             x += image.get_width() + space
 
-    def draw_message(self, text: str) -> None:
-        """Below the player, to see the hands"""
-        for index, line in enumerate(text.split("\n")):
-            y = (0.72 + 0.075 * index) * self.height
-            self._text(line, 112, (255, 236, 170), (self.width / 2, y))
+    def draw_slice_demo(self, world: FruitWorld, duo: bool) -> None:
+        """Hands slicing the watermelon, to show what to do"""
+        zoom = self.zoom
+        center = pygame.Vector2(world.width / 2, 0.52 * HEIGHT) * zoom
+        phase = self.time % DEMO_DURATION / (0.45 * DEMO_DURATION)
+        for side in (-1, 1) if duo else (1,):
+            start = center + pygame.Vector2(side * 215, -150) * zoom
+            move = pygame.Vector2(-side * 430, 300) * zoom
+            ratio = min(phase, 1.0) ** 2 * (3 - 2 * min(phase, 1.0))
+            hand = start + move * ratio
+            tail = start + move * max(0.0, ratio - 0.55)
+            if phase > 1:  # The trail catches up
+                tail += (hand - tail) * min(1.0, 3 * (phase - 1))
+            across = move.normalize().rotate(90) * 20 * zoom
+            pygame.draw.polygon(
+                self.screen, WHITE, [tail, hand + across, hand - across]
+            )
+            self._draw_demo_hand(hand, side)
+
+    def _draw_demo_hand(self, center: pygame.Vector2, side: int) -> None:
+        zoom = self.zoom
+        for color, grow in ((DARK, 6), ((255, 214, 170), 0)):
+            for index in range(4):
+                finger = pygame.Vector2(0, -58).rotate(-24 + 16 * index) * zoom
+                width = round((17 + 2 * grow) * zoom)
+                pygame.draw.line(self.screen, color, center, center + finger, width)
+                pygame.draw.circle(self.screen, color, center + finger, width / 2)
+            thumb = pygame.Vector2(side * -48, -14) * zoom
+            width = round((19 + 2 * grow) * zoom)
+            pygame.draw.line(self.screen, color, center, center + thumb, width)
+            pygame.draw.circle(self.screen, color, center + thumb, width / 2)
+            pygame.draw.circle(self.screen, color, center, (31 + grow) * zoom)
 
     def _text(self, text: str, size: float, color, center) -> None:
         image = render_text(text, round(size * self.zoom), color)
@@ -495,8 +527,8 @@ def count_stars(time_left: float) -> int:
     return 1 + sum(time_left > limit for limit in STAR_TIMES)
 
 
-def play_event(event: Event) -> Optional[str]:
-    """Sounds. Returns a message to display"""
+def play_event(event: Event) -> None:
+    """Sounds"""
     if event.name == SLICE:
         play_sound(f"slice_{random.randrange(3)}")
     elif event.name == COMBO:
@@ -506,47 +538,29 @@ def play_event(event: Event) -> Optional[str]:
     elif event.name == FRENZY:
         play_sound("win")
         voice.say("fruit_rain")
-        return "PLUIE\nDE FRUITS !"
     elif event.name == START:
         play_sound("win")
-        return "REMPLIS\nLE VERRE !"
     elif event.name == WON:
         play_sound("shimmer_win")
         voice.say("win", now=True)
     elif event.name == TIME_OUT:
         play_sound("combo")  # No booing: it was still fun
         voice.say("time_out", now=True)
-    return None
 
 
 def draw_end(view: FruitView, world: FruitWorld) -> None:
-    screen, zoom = view.screen, view.zoom
+    screen = view.screen
     if world.won:
         view.draw_glass((view.width / 2, 0.69 * view.height), 2.2)
         draw_victory(screen, count_stars(world.time_left), "")
         view.draw_contributions(world, 0.47 * view.height)
     else:
-        draw_banner(screen, "TEMPS\nÉCOULÉ !", round(130 * zoom))
+        draw_pictogram(screen, CLOCK, 0.3, 1.3)
         view.draw_contributions(world, 0.47 * view.height)
-        center = view.width / 2, 0.57 * view.height
-        view._text("BRAVO !", 120, (255, 220, 70), center)
 
 
 def choose_hint(world: FruitWorld, control: HandsControl) -> Optional[str]:
-    """What the player has to do now"""
-    if not control.player_visible:
-        return "OÙ ES-TU ?"
-    if not control.hands_visible:
-        return "MONTRE\nTES MAINS !"
-    if not world.started:
-        if len(control.players) > 1:
-            return "TRANCHEZ\nLA PASTÈQUE !"
-        return "TRANCHE\nLA PASTÈQUE !"
-    return None
-
-
-def choose_reminder(world: FruitWorld, control: HandsControl) -> Optional[str]:
-    """Same as the hint, but spoken"""
+    """What the player has to do now: name of the spoken phrase"""
     if world.over:
         return None
     if not control.player_visible:
@@ -600,7 +614,7 @@ def launch_fruit_ninja(
     key_debouncer = KeyDebouncer(cooldown_ms=200)
     clock = pygame.time.Clock()
     dt = 0.0
-    message, message_time = "", 0.0
+    welcome_time = 0.0  # A second player has just arrived
     end_time = 0.0
     pause = False
     running = True
@@ -618,25 +632,21 @@ def launch_fruit_ninja(
                 mouse = pygame.Vector2(pygame.mouse.get_pos()) / view.zoom
             control.update(dt, mouse)
             if len(control.players) > world.num_players and not world.over:
-                message, message_time = "2 NINJAS !", MESSAGE_DURATION
+                welcome_time = MESSAGE_DURATION
                 play_sound("combo")
                 voice.say("two_ninjas")
             world.set_num_players(len(control.players))
             playing = control.player_visible and control.hands_visible
             # Starts once the watermelon is sliced
             voice.update(dt)
-            reminder = choose_reminder(world, control)
-            if reminder:
-                voice.remind(reminder)
+            hint = choose_hint(world, control)
+            if hint:
+                voice.remind(hint)
             countdown.update(dt, playing and world.started)
             playing = playing and not countdown.running
             for event in world.update(dt, control.segments, playing):
                 view.handle(event)
-                new_message = play_event(event)
-                if event.name == START and len(control.players) > 1:
-                    new_message = "REMPLISSEZ\nLE VERRE !"
-                if new_message:
-                    message, message_time = new_message, MESSAGE_DURATION
+                play_event(event)
             view.update(world, control, dt)
 
         view.draw(world, control)
@@ -657,15 +667,17 @@ def launch_fruit_ninja(
                 running = False
                 context[WIN] = world.won
         elif world.started and countdown.visible:
-            countdown.draw(hint or message)
+            countdown.draw(hint or "")
         elif hint:
-            view.draw_message(hint)
-            if control.player_visible and len(control.players) == 1:
-                center = view.width / 2, 0.88 * view.height
-                view._text("À 2, c'est encore mieux !", 56, WHITE, center)
-        elif message_time > 0:
-            message_time -= dt
-            view.draw_message(message)
+            if hint in DRAWINGS:
+                draw_pictogram(screen, hint)
+            else:
+                view.draw_slice_demo(world, len(control.players) > 1)
+                if len(control.players) == 1:  # It's even better together
+                    draw_pictogram(screen, TWO_PLAYERS, 0.86, 0.75)
+        elif welcome_time > 0:
+            welcome_time -= dt
+            draw_pictogram(screen, TWO_PLAYERS)
         if debug and control.people is not None:
             ages = " ".join(f"{player.age:.1f}" for player in control.players)
             hands = sum(hand.visible for hand in control.hands)

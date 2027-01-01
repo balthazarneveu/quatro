@@ -40,7 +40,7 @@ def sounds(monkeypatch):
 def run(countdown, duration, **options):
     for _ in range(round(duration / DT)):
         countdown.update(DT, **options)
-        countdown.draw("TIENS-TOI\nDROIT !")
+        countdown.draw("stand_straight")
 
 
 @pytest.mark.parametrize(

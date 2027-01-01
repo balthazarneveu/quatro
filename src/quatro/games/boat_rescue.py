@@ -41,6 +41,7 @@ from quatro.graphics.hud import (
     get_font,
 )
 from quatro.graphics.particles import Particles
+from quatro.graphics.pictograms import LEAN, STAND_STRAIGHT, WHERE, draw_pictogram
 from quatro.sound.sound import (
     pause_all_sounds,
     play_sound,
@@ -417,7 +418,6 @@ def launch_boat_rescue(
         view.draw_hud(world, control.steering)
         if control.marker_angle is not None:
             draw_marker_status(screen, control.marker_angle)
-        text_size = round(92 * view.zoom)
         if pause:
             draw_banner(screen, "PAUSE")
         elif world.finished:
@@ -436,12 +436,12 @@ def launch_boat_rescue(
                 running = False
                 context[WIN] = True
         elif countdown.visible:
-            countdown.draw("TIENS-TOI\nDROIT !" if playing else "OÙ ES-TU ?")
+            countdown.draw(STAND_STRAIGHT if playing else WHERE)
         elif not control.player_visible:
-            draw_banner(screen, "\nOÙ ES-TU ?", text_size)
+            draw_pictogram(screen, WHERE)
         elif hint_time > 0:
             hint_time -= dt
-            draw_banner(screen, "\nPENCHE-TOI\nPOUR TOURNER !", text_size)
+            draw_pictogram(screen, LEAN)
         if debug:
             text = f"{control.steering:.2f} neutral {control.neutral:.1f}"
             screen.blit(get_font(36).render(text, True, (255, 0, 0)), (10, 300))
