@@ -7,7 +7,9 @@ import pygame
 from quatro.control.camera import create_camera_controller
 from quatro.control.properties import KEYBOARD, WEBCAM
 from quatro.engine.endless_track import MovingElement, MovingTrack
+from quatro.engine.planes import WallElement
 from quatro.engine.primitives import Ellipse, Shape
+from quatro.engine.smoothing import SmoothFollower
 from quatro.games.common import (
     DEFAULT_GAME_CONFIG,
     DIFFICULTY,
@@ -28,13 +30,24 @@ from quatro.games.common import (
 )
 from quatro.graphics.animation.bunny import Bunny
 from quatro.graphics.animation.carrot import (
-    ORANGE_HUE,
-    RAINBOW_HUES,
+    GOLDEN_HUE,
     create_carrot,
     create_carrot_icons,
 )
+from quatro.graphics.animation.obstacles import (
+    BALE_SIZE,
+    MOLE_FRAMES,
+    create_hay_bale,
+    create_mole_frame,
+)
 from quatro.graphics.background import draw_background_from_asset
-from quatro.graphics.depth_sprite import DepthSprite, apply_fog, create_soft_shadow
+from quatro.graphics.depth_sprite import (
+    DepthSprite,
+    add_fog,
+    apply_fog,
+    create_glow,
+    create_soft_shadow,
+)
 from quatro.graphics.hud import draw_banner, draw_icons_gauge
 from quatro.graphics.night_field import (
     Firefly,
@@ -58,6 +71,9 @@ from quatro.system.window import init_screen
 
 TRACK_WIDTH = 2.6 * WORLD_SCALE
 Z_SOURCE = 30.0 * WORLD_SCALE
+GOLDEN_PROBABILITY = 0.12
+GOLDEN_SCORE = 3
+GOLDEN_COLORS = [(255, 240, 150), (255, 214, 70), (255, 255, 255)]
 CARROT_SIZE = (0.1 * TRACK_WIDTH, 10.2)
 DUST_COLORS = [(150, 150, 160), (190, 190, 200), (110, 112, 128)]
 SPARKLE_COLORS = [(255, 190, 60), (255, 236, 150), (255, 140, 40)]
@@ -65,27 +81,34 @@ CONFETTI_COLORS = [(255, 90, 90), (255, 210, 80), (110, 220, 140), (120, 180, 25
 
 
 class Carrot(Collectible):
-    """Floating carrot. Sprites are shared by all the carrots."""
+    """Floating carrot, sometimes golden. Sprites are shared by all the carrots."""
 
-    sprites = {}
+    sprite: Optional[DepthSprite] = None
+    golden_sprite: Optional[DepthSprite] = None
+    glow: Optional[DepthSprite] = None
     shadow: Optional[DepthSprite] = None
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.hue = ORANGE_HUE
-        if not Carrot.sprites:
+        self.golden = False
+        if Carrot.sprite is None:
             width = self.xy_size[1] * 180 / 480
-            for hue in (ORANGE_HUE, *RAINBOW_HUES):
-                Carrot.sprites[hue] = DepthSprite(create_carrot(hue), width)
+            Carrot.sprite = DepthSprite(create_carrot(), width)
+            Carrot.golden_sprite = DepthSprite(create_carrot(GOLDEN_HUE), width)
+            glow = create_glow((170, 130, 40), 256)
+            Carrot.glow = DepthSprite(glow, self.xy_size[1] * 1.8, foggy=False)
             Carrot.shadow = DepthSprite(create_soft_shadow(), width * 1.1)
-            for sprite in (*Carrot.sprites.values(), Carrot.shadow):
+            for sprite in (
+                Carrot.sprite,
+                Carrot.golden_sprite,
+                Carrot.glow,
+                Carrot.shadow,
+            ):
                 sprite.preload(3.0, 20.0, self.camera.focal_length)
 
-    def randomize_color(self) -> None:
-        self.hue = random.choice(RAINBOW_HUES)
-
-    def standardize_color(self) -> None:
-        self.hue = ORANGE_HUE
+    def on_recycle(self) -> None:
+        self.golden = random.random() < GOLDEN_PROBABILITY
+        self.score_multiplier = GOLDEN_SCORE if self.golden else 1
 
     def draw(self, screen: pygame.Surface) -> None:
         self.back = self.front = self.z
@@ -94,7 +117,14 @@ class Carrot(Collectible):
         ground = pygame.Vector3(self.x, self.y, self.z)
         self.shadow.draw(screen, self.camera, ground, centered=True)
         floating = pygame.Vector3(0, 1.0 + 0.7 * math.sin(self.z * 0.25), 0)
-        self.sprites[self.hue].draw(screen, self.camera, ground + floating)
+        sprite = self.sprite
+        if self.golden:
+            sprite = self.golden_sprite
+            center = ground + floating + pygame.Vector3(0, self.xy_size[1] / 2, 0)
+            self.glow.draw(
+                screen, self.camera, center, True, flags=pygame.BLEND_RGB_ADD
+            )
+        sprite.draw(screen, self.camera, ground + floating)
         # The collision box does not depend on the animation
         bottom = self.camera.project_with_scale(ground)
         top = self.camera.project(ground + pygame.Vector3(0, self.xy_size[1], 0))
@@ -102,6 +132,88 @@ class Carrot(Collectible):
             x, y, scale = bottom
             width = self.xy_size[0] * scale
             self.bounding_box = pygame.Rect(x - width / 2, top.y, width, y - top.y)
+
+
+class Obstacle(WallElement):
+    """Makes the bunny tumble and lose a carrot. xy_size[0] is the width."""
+
+    dust_colors = DUST_COLORS
+
+    @property
+    def lateral_position(self) -> float:
+        return self.x
+
+    def hits(self, player: Bunny) -> bool:
+        """Real 3D distance: the bunny has to be really close. Hits only once."""
+        reach = self.xy_size[0] * 0.42 + player.size * 0.25
+        if (
+            not self.enabled
+            or abs(self.z - player.z) > 2.0
+            or abs(self.lateral_position - player.x) > reach
+        ):
+            return False
+        self.enabled = False
+        return True
+
+
+class Mole(Obstacle):
+    """Goes out of its molehill when the bunny gets closer."""
+
+    sprites: List[DepthSprite] = []
+    OUT_START, OUT_END = 135.0, 118.0  # Depth where the mole starts to go out / is out
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if not Mole.sprites:
+            Mole.sprites = [
+                DepthSprite(create_mole_frame(frame), self.xy_size[0], cache_size=100)
+                for frame in range(MOLE_FRAMES)
+            ]
+            # Always fully out when it is close
+            Mole.sprites[-1].preload(6.0, 20.0, self.camera.focal_length)
+
+    def draw(self, screen: pygame.Surface) -> None:
+        self.back = self.front = self.z
+        out = (self.OUT_START - self.z) / (self.OUT_START - self.OUT_END)
+        frame = round(min(max(out, 0.0), 1.0) * (MOLE_FRAMES - 1))
+        position = pygame.Vector3(self.x, self.y, self.z)
+        self.sprites[frame].draw(screen, self.camera, position)
+
+
+class HayBale(Obstacle):
+    """Rolls from one side of the path to the other."""
+
+    dust_colors = [(222, 172, 92), (196, 142, 74), (240, 206, 130)]
+    shadow: Optional[DepthSprite] = None
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.phase = random.uniform(0, 2 * math.pi)
+        if HayBale.shadow is None:
+            HayBale.shadow = DepthSprite(create_soft_shadow(), self.xy_size[0] * 1.2)
+
+    @property
+    def lateral_position(self) -> float:
+        return self.x + 6.0 * math.sin(self.z * 0.06 + self.phase)
+
+    def draw(self, screen: pygame.Surface) -> None:
+        self.back = self.front = self.z
+        x, size = self.lateral_position, self.xy_size[0]
+        ground = pygame.Vector3(x, self.y, self.z)
+        projection = self.camera.project_with_scale(
+            ground + pygame.Vector3(0, size / 2, 0)
+        )
+        if projection is None:
+            return
+        self.shadow.draw(screen, self.camera, ground, centered=True)
+        center_x, center_y, scale = projection
+        # Rotated at each frame to roll smoothly
+        angle = -math.degrees(x / (size / 2))
+        image = pygame.transform.rotozoom(
+            create_hay_bale(), angle, scale * size / BALE_SIZE
+        )
+        add_fog(image, self.camera.focal_length / scale)
+        screen.blit(image, image.get_rect(center=(center_x, center_y)))
 
 
 class Burrow(Hole):
@@ -171,21 +283,58 @@ def create_scenery(camera) -> List[MovingTrack]:
 
 
 def create_moving_elements(camera, difficulty: int) -> List[MovingElement]:
-    """Carrots to collect, and holes to avoid if it's not too easy."""
+    """Carrots to collect, obstacles, and holes if it's not too easy."""
     common = dict(
         speed=SPEED,
-        num_elements=10,
         z_source=Z_SOURCE,
         x_range=(-TRACK_WIDTH * 0.6, TRACK_WIDTH * 0.6),
         z_size=0.0,
         camera=camera,
     )
-    elements = [MovingElement(Carrot, xy_size=CARROT_SIZE, **common)]
+    elements = [
+        MovingElement(Mole, num_elements=4, xy_size=8.0, **common),
+        MovingElement(HayBale, num_elements=3, xy_size=7.0, **common),
+        MovingElement(Carrot, num_elements=10, xy_size=CARROT_SIZE, **common),
+    ]
+    for track in elements[:2]:
+        for obstacle in track.elements:
+            obstacle.z += 120.0  # Quiet start
     if difficulty > EASY:
         # Holes are on the ground: drawn before the carrots
         size = (0.2 * TRACK_WIDTH, 0.2 * TRACK_WIDTH)
-        elements.insert(0, MovingElement(Burrow, xy_size=size, **common))
+        elements.insert(
+            0, MovingElement(Burrow, num_elements=10, xy_size=size, **common)
+        )
     return elements
+
+
+def draw_sorted(
+    tracks: List[MovingElement],
+    screen: pygame.Surface,
+    z_min: float = -math.inf,
+    z_max: float = math.inf,
+) -> None:
+    """Draw the elements of all the tracks from back to front. Holes are on the ground: first."""
+    elements = [
+        element
+        for track in tracks
+        if track.visible
+        for element in track.elements
+        if z_min <= element.z < z_max
+    ]
+    elements.sort(key=lambda element: (not isinstance(element, Hole), -element.z))
+    for element in elements:
+        element.draw(screen)
+
+
+def bump(
+    player: Bunny, obstacle: Obstacle, particles: Particles, lost_carrot: bool
+) -> None:
+    play_sound("bounce")
+    player.tumble()
+    particles.burst(player.bounding_box.midbottom, obstacle.dust_colors, 30)
+    if lost_carrot:
+        particles.burst(player.bounding_box.center, SPARKLE_COLORS, 16, 450, 10)
 
 
 def handle_collisions(
@@ -198,6 +347,12 @@ def handle_collisions(
     """Collect carrots, fall in holes. Returns the updated score."""
     for track in moving_elements:
         for element in track.elements:
+            if isinstance(element, Obstacle):
+                if not player.invincible and element.hits(player):
+                    lost_carrot = score > 0
+                    score = max(score - 1, 0)
+                    bump(player, element, particles, lost_carrot)
+                continue
             if not element.collide(player.bounding_box, debug_screen):
                 continue
             score = max(score + element.score_multiplier, 0)
@@ -206,13 +361,13 @@ def handle_collisions(
                 player.y = RESTART_HEIGHT
                 play_sound("booing")
             else:
-                particles.burst(element.bounding_box.center, SPARKLE_COLORS, 24)
-                play_sound("beep")
-                for carrot in track.elements:
-                    if score >= 3 and score % 2 == 1:
-                        carrot.randomize_color()
-                    else:
-                        carrot.standardize_color()
+                position = element.bounding_box.center
+                if element.score_multiplier == GOLDEN_SCORE:
+                    particles.burst(position, GOLDEN_COLORS, 60, 500, 9, 1.0)
+                    play_sound("win")
+                else:
+                    particles.burst(position, SPARKLE_COLORS, 24)
+                    play_sound("beep")
     return score
 
 
@@ -244,7 +399,7 @@ def launch_running_bunny(
     context = {WIN: False, SCORE: 0}
     screen = init_screen(resolution)
     toggle_audio(audio)
-    preload_sounds("beep", "booing", "shimmer_win")
+    preload_sounds("beep", "booing", "bounce", "win", "shimmer_win")
     key_debouncer = KeyDebouncer(cooldown_ms=200)
     camera = create_camera(screen)
     moving_tracks = create_scenery(camera)
@@ -255,6 +410,7 @@ def launch_running_bunny(
     player.enabled = False  # Falls from the sky first
     player.in_the_air = True
     particles = Particles()
+    follower = SmoothFollower()
     icon, empty_icon = create_carrot_icons()
     body_control = create_camera_controller() if WEBCAM in controller else None
     play_sound("chill_music", loop=-1)
@@ -278,12 +434,10 @@ def launch_running_bunny(
             track.move(dt=dt)
         for track in moving_tracks:
             track.draw(screen)
-        for track in moving_elements:
-            track.draw(screen, z_min=player.z)
+        draw_sorted(moving_elements, screen, z_min=player.z)
         player.draw_shadow(screen)
-        player.draw(screen, dt=dt)
-        for track in moving_elements:  # Closer than the player
-            track.draw(screen, z_max=player.z)
+        player.draw(screen, dt=0 if pause else dt)
+        draw_sorted(moving_elements, screen, z_max=player.z)
         if player.enabled and not pause:
             score = handle_collisions(
                 player,
@@ -299,7 +453,9 @@ def launch_running_bunny(
 
         # Controls
         side_limit = TRACK_WIDTH - 1.5 * player.size
-        update_lateral_position(player, body_control, TRACK_WIDTH, side_limit)
+        update_lateral_position(
+            player, body_control, TRACK_WIDTH, side_limit, follower, dt
+        )
         update_fall(player, particles, dt)
         if KEYBOARD in controller:
             handle_keyboard(keys, player, camera, dt)

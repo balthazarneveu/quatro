@@ -9,6 +9,7 @@ from quatro.control.properties import KEYBOARD, WEBCAM
 from quatro.engine.endless_track import MovingElement
 from quatro.engine.pinhole_camera import Camera
 from quatro.engine.primitives import Ellipse, Shape
+from quatro.engine.smoothing import SmoothFollower
 from quatro.games.common import (
     DEFAULT_GAME_CONFIG,
     DIFFICULTY,
@@ -291,6 +292,7 @@ def launch_thirsty_lion(
     body_control = create_camera_controller() if WEBCAM in controller else None
     play_sound("groovy_shake", loop=-1)
 
+    follower = SmoothFollower()
     clock = pygame.time.Clock()
     score = 0
     dt = 0
@@ -321,7 +323,9 @@ def launch_thirsty_lion(
         draw_gauge(screen, score, max_score, DODGER_BLUE, YELLOW)
 
         # Controls
-        update_lateral_position(player, body_control, TRACK_WIDTH, SIDE_LIMIT)
+        update_lateral_position(
+            player, body_control, TRACK_WIDTH, SIDE_LIMIT, follower, dt
+        )
         update_fall(player, smash_effect, dt)
         if KEYBOARD in controller:
             handle_keyboard(keys, player, camera, dt)

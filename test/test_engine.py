@@ -4,6 +4,7 @@ import pytest
 
 from quatro.control.motion_detection_heuristics import HeuristicsDetector
 from quatro.engine.pinhole_camera import Camera
+from quatro.engine.smoothing import SmoothFollower
 
 
 def test_projection_matches_rotation_matrices():
@@ -35,3 +36,17 @@ def test_motion_heuristics(step, action):
     for index in range(10):
         detector.infer_action(0.5 + index * step)
     assert detector.current_action == action
+
+
+def test_follower_is_smooth_between_camera_updates():
+    """The camera runs at 10 fps and the game at 60 fps"""
+    follower = SmoothFollower()
+    position, positions = 0.0, []
+    for frame in range(120):
+        target = min((frame // 6) * 1.0, 10.0)  # Jumps by 1 at each camera update
+        position = follower.update(position, target, 1 / 60)
+        positions.append(position)
+    steps = np.diff(positions)
+    assert steps.min() > -1e-6  # Never goes backwards
+    assert steps.max() < 0.25  # No jump
+    assert positions[-1] == pytest.approx(10.0, abs=1e-2)

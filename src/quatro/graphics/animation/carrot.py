@@ -6,7 +6,7 @@ import pygame
 from quatro.engine.primitives import draw_rotated_ellipse
 
 ORANGE_HUE = 0.075
-RAINBOW_HUES = (0.0, 0.14, 0.5, 0.62, 0.78, 0.9)
+GOLDEN_HUE = 0.135
 WIDTH, HEIGHT = 180, 480
 SMOOTHING = 2  # Drawn bigger, then reduced
 

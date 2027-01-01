@@ -1,4 +1,3 @@
-import math
 import random
 from collections import deque
 from typing import Sequence, Type
@@ -41,18 +40,12 @@ class MovingStuff:
         """Reposition an element (already removed from self.elements) at the back."""
         raise NotImplementedError
 
-    def draw(
-        self,
-        screen: pygame.Surface,
-        z_min: float = -math.inf,
-        z_max: float = math.inf,
-    ) -> None:
-        """Draw elements from back to front, only the ones in the [z_min, z_max[ range."""
+    def draw(self, screen: pygame.Surface) -> None:
+        """Draw elements from back to front."""
         if not self.visible:
             return
         for element in self.elements:
-            if z_min <= element.z < z_max:
-                element.draw(screen)
+            element.draw(screen)
 
 
 class MovingTrack(MovingStuff):
@@ -116,3 +109,4 @@ class MovingElement(MovingStuff):
         element.x = random.uniform(*self.x_range)
         element.visible = True
         element.enabled = True
+        element.on_recycle()

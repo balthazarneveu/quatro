@@ -12,8 +12,11 @@ from quatro.graphics.depth_sprite import DepthSprite, create_soft_shadow
 NUM_FRAMES = 12  # Images for a single hop
 HOP_HEIGHT = 0.35  # Relative to the size of the bunny
 JUMP_FRAME = NUM_FRAMES // 2  # In the middle of a hop: in the air
-LEAN_STEP = 4  # degrees
+LEAN_STEP = 1  # degrees
 MAX_LEAN = 12  # degrees
+TUMBLE_DURATION = 0.7  # seconds
+TUMBLE_HEIGHT = 1.3  # Relative to the size of the bunny
+INVINCIBLE_DURATION = 2.0  # Including the tumble
 
 # Canvas used to draw the bunny, its feet are on the bottom
 CANVAS_W, CANVAS_H = 360, 480
@@ -116,16 +119,22 @@ class Bunny(ControlledPlayer):
         self.bounding_box: Optional[pygame.Rect] = None
         self.phase = 0.0
         self.lean = 0.0
+        self.hit_time: Optional[float] = None  # Time since the last hit
         self._last_x = x
         self._sprites = {}
         self._shadow = DepthSprite(create_soft_shadow(), size * 1.3, foggy=False)
-        # Prepare all the images, at the size used on the ground
+        # Prepare all the images, a bit bigger than what's needed on the ground
         projection = camera.project_with_scale(pygame.Vector3(x, 0, z))
+        scale = projection[2] if projection is not None else 10.0
+        width = size * CANVAS_UNITS
+        self._images = []
         for frame in range(NUM_FRAMES):
+            image = create_bunny_frame(frame)
+            ratio = min(1.0, 1.15 * scale * width / image.get_width())
+            new_size = [round(side * ratio) for side in image.get_size()]
+            self._images.append(pygame.transform.smoothscale(image, new_size))
             for lean in range(-MAX_LEAN, MAX_LEAN + 1, LEAN_STEP):
-                sprite = self._get_sprite(frame, lean)
-                if projection is not None:
-                    sprite.get(projection[2], camera.focal_length)
+                self._sprites[frame, lean] = self._create_sprite(frame, lean)
 
     @property
     def feet_y(self) -> float:
@@ -136,19 +145,33 @@ class Bunny(ControlledPlayer):
         """Height of the hop, from 0 to 1"""
         return 0.0 if self.in_the_air else abs(math.sin(self.phase))
 
-    def _get_sprite(self, frame: int, lean: int) -> DepthSprite:
-        if (frame, lean) not in self._sprites:
-            image = create_bunny_frame(frame)
-            width = self.size * CANVAS_UNITS
-            if lean:
-                width *= 1 / image.get_width()
-                image = pygame.transform.rotozoom(image, -lean, 1.0)
-                width *= image.get_width()
-            self._sprites[frame, lean] = DepthSprite(image, width)
-        return self._sprites[frame, lean]
+    def _create_sprite(self, frame: int, lean: float) -> DepthSprite:
+        """Bunny rotated around its feet"""
+        image = self._images[frame]
+        width, height = image.get_size()
+        unit = self.size * CANVAS_UNITS / width
+        image = pygame.transform.rotozoom(image, -lean, 1.0)
+        feet = pygame.Vector2(0, height / 2).rotate(lean)  # From the center
+        anchor = (
+            0.5 + feet.x / image.get_width(),
+            0.5 + feet.y / image.get_height(),
+        )
+        return DepthSprite(image, image.get_width() * unit, anchor=anchor, cache_size=4)
+
+    def tumble(self) -> None:
+        """Somersault after hitting an obstacle"""
+        self.hit_time = 0.0
+
+    @property
+    def invincible(self) -> bool:
+        return self.hit_time is not None
 
     def animate(self, dt: float) -> None:
         self.phase += dt * self.animation_speed
+        if self.hit_time is not None:
+            self.hit_time += dt
+            if self.hit_time > INVINCIBLE_DURATION:
+                self.hit_time = None
         if dt > 0:
             # Lean in the direction of the movement
             lateral_speed = (self.x - self._last_x) / dt
@@ -164,12 +187,31 @@ class Bunny(ControlledPlayer):
         self.animate(dt)
         feet = pygame.Vector3(self.x, self.feet_y, self.z)
         hop = pygame.Vector3(0, self.hop * HOP_HEIGHT * self.size, 0)
+        self._update_bounding_box(feet)
+        if self.hit_time is not None:
+            if self.hit_time < TUMBLE_DURATION:
+                self._draw_tumble(screen, feet)
+                return
+            if self.hit_time % 0.2 < 0.07:  # Blinks while it is invincible
+                return
         frame = JUMP_FRAME
         if not self.in_the_air:
             frame = int(self.phase / math.pi * NUM_FRAMES) % NUM_FRAMES
         lean = LEAN_STEP * round(self.lean / LEAN_STEP)
-        self._get_sprite(frame, lean).draw(screen, self.camera, feet + hop)
-        self._update_bounding_box(feet)
+        self._sprites[frame, lean].draw(screen, self.camera, feet + hop)
+
+    def _draw_tumble(self, screen: pygame.Surface, feet: pygame.Vector3) -> None:
+        progress = self.hit_time / TUMBLE_DURATION
+        height = 1.5 + 4 * TUMBLE_HEIGHT * progress * (1 - progress)
+        center = feet + pygame.Vector3(0, height * self.size, 0)
+        projection = self.camera.project_with_scale(center)
+        if projection is None:
+            return
+        x, y, scale = projection
+        image = self._images[JUMP_FRAME]
+        zoom = scale * self.size * CANVAS_UNITS / image.get_width()
+        image = pygame.transform.rotozoom(image, -360 * progress, zoom)
+        screen.blit(image, image.get_rect(center=(x, y)))
 
     def _update_bounding_box(self, feet: pygame.Vector3) -> None:
         """Used for collisions: does not depend on the animation"""

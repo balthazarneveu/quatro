@@ -8,6 +8,7 @@ from quatro.graphics.assets.image_assets import PATH, SPRITES
 
 ACTIONS = ("idle", "drinking", "dizzy", "happy")  # Order in the 2x2 sprite sheet
 DIRECTION_HISTORY = 10  # Number of frames considered to find out the direction
+MIN_MOVE = 0.03  # Smaller moves are ignored: the camera is never perfectly still
 DIRECTION_THRESHOLD = 0.6  # Ratio of frames in the same direction needed to turn
 
 
@@ -60,7 +61,7 @@ class Lion(ControlledPlayer):
         """Turn only if there's a strong trend in the recent movements."""
         dx = self.x - self._last_x
         self._last_x = self.x
-        self._directions.append((dx > 0) - (dx < 0))
+        self._directions.append((dx > MIN_MOVE) - (dx < -MIN_MOVE))
         needed = DIRECTION_THRESHOLD * len(self._directions)
         if self._directions.count(1) > needed:
             self.facing_right = True

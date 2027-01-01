@@ -8,6 +8,7 @@ from quatro.control.control import ControlledPlayer
 from quatro.engine.pinhole_camera import Camera
 from quatro.engine.planes import FacingWall, Floor
 from quatro.engine.primitives import Ellipse, Shape
+from quatro.engine.smoothing import SmoothFollower
 
 MAX_SCORE_WIN = "max_score_win"
 SCORE = "score"
@@ -116,14 +117,26 @@ class Hole(Floor):
 
 
 def update_lateral_position(
-    player: ControlledPlayer, body_control, track_width: float, side_limit: float
+    player: ControlledPlayer,
+    body_control,
+    track_width: float,
+    side_limit: float,
+    follower: Optional[SmoothFollower] = None,
+    dt: float = 0,
 ) -> None:
-    """Follow the body position if there's a camera, stay between -/+ side_limit."""
+    """Follow the body position if there's a camera, stay between -/+ side_limit.
+
+    The camera is slower than the game: use a follower to move smoothly between its updates.
+    """
     if body_control is not None:
         body_control.process_webcam()
         position = body_control.current_position
         if position is not None:
-            player.x = (position - 0.5) * 1.3 * track_width
+            target = (position - 0.5) * 1.3 * track_width
+            target = min(max(target, -side_limit), side_limit)
+            if follower is not None:
+                target = follower.update(player.x, target, dt)
+            player.x = target
     player.x = min(max(player.x, -side_limit), side_limit)
 
 

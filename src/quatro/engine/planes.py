@@ -52,6 +52,9 @@ class WallElement:
         self.enabled = True
         self.bounding_box: Optional[pygame.Rect] = None  # known once drawn
 
+    def on_recycle(self) -> None:
+        """Called when the element goes back to the end of the track."""
+
     def get_min_distance(self) -> float:
         return min(self.camera.get_min_distance(self.x, self.y))
 

@@ -89,3 +89,51 @@ def test_lion_follows_the_camera(monkeypatch, controller):
     thirsty_lion.launch_thirsty_lion(RESOLUTION, audio=False, controller=controller)
     assert players[0].x == pytest.approx(0.25 * 1.3 * thirsty_lion.TRACK_WIDTH)
     assert body_control.released
+
+
+def test_bunny_tumbles_and_loses_a_single_carrot():
+    screen = pygame.display.set_mode(RESOLUTION)
+    camera = running_bunny.create_camera(screen)
+    player = running_bunny.Bunny(0.0, 10.0, 50.0, size=5.0, camera=camera)
+    player.draw(screen)
+    particles = running_bunny.Particles()
+    tracks = running_bunny.create_moving_elements(camera, difficulty=0)[:2]
+    for track in tracks:
+        for obstacle in track.elements:
+            obstacle.z = player.z
+            obstacle.x += player.x - obstacle.lateral_position
+    score = running_bunny.handle_collisions(player, tracks, particles, 5)
+    assert score == 4 and player.invincible
+    for _ in range(130):
+        player.draw(screen, dt=1 / 60)
+    assert not player.invincible
+
+
+def test_golden_carrot(monkeypatch):
+    monkeypatch.setattr(running_bunny, "GOLDEN_PROBABILITY", 1.0)
+    screen = pygame.display.set_mode(RESOLUTION)
+    camera = running_bunny.create_camera(screen)
+    player = running_bunny.Bunny(0.0, 10.0, 50.0, size=5.0, camera=camera)
+    player.draw(screen)
+    track = running_bunny.create_moving_elements(camera, difficulty=0)[2]
+    carrot = track.elements[0]
+    carrot.on_recycle()
+    carrot.x, carrot.z = player.x, player.z
+    track.elements = [carrot]
+    carrot.draw(screen)
+    particles = running_bunny.Particles()
+    assert running_bunny.handle_collisions(player, [track], particles, 2) == 5
+
+
+def test_lion_does_not_turn_because_of_camera_noise():
+    screen = pygame.display.set_mode(RESOLUTION)
+    camera = running_bunny.create_camera(screen)
+    lion = thirsty_lion.Lion(0.0, 0.0, 50.0, size=3.0, camera=camera)
+    for frame in range(60):
+        lion.x += 0.01 if (frame // 15) % 2 == 0 else -0.01
+        lion.draw(screen)
+        assert not lion.facing_right
+    for _ in range(10):
+        lion.x += 0.2
+        lion.draw(screen)
+    assert lion.facing_right

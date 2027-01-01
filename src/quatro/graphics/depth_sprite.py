@@ -41,14 +41,25 @@ def add_fog(surface: pygame.Surface, distance: float) -> None:
 class DepthSprite:
     """Image with a known size in the 3D world. Scaled versions are cached."""
 
-    def __init__(self, image: pygame.Surface, width: float, foggy: bool = True):
+    def __init__(
+        self,
+        image: pygame.Surface,
+        width: float,
+        foggy: bool = True,
+        anchor: Tuple[float, float] = (0.5, 1.0),
+        cache_size: int = CACHE_SIZE,
+    ):
         """
         :param image: High resolution picture
         :param width: Width of the image, in world units
+        :param anchor: Point of the image placed at the requested position, from 0 to 1.
+            Defaults to the middle of the bottom side.
         """
         self.image = image.convert_alpha()
         self.resolution = image.get_width() / width  # pixels per unit
         self.foggy = foggy
+        self.anchor = anchor
+        self.cache_size = cache_size
         self._cache = OrderedDict()
 
     def get(self, scale: float, focal_length: float) -> pygame.Surface:
@@ -66,7 +77,7 @@ class DepthSprite:
         if self.foggy:  # Not compatible with additive blending
             surface.set_alpha(255, pygame.RLEACCEL)
         self._cache[level] = surface
-        if len(self._cache) > CACHE_SIZE:
+        if len(self._cache) > self.cache_size:
             self._cache.popitem(last=False)
         return surface
 
@@ -90,8 +101,11 @@ class DepthSprite:
             return None
         x, y, scale = projection
         surface = self.get(scale, camera.focal_length)
-        anchor = {"center" if centered else "midbottom": (round(x), round(y))}
-        rect = surface.get_rect(**anchor)
+        anchor_x, anchor_y = (0.5, 0.5) if centered else self.anchor
+        width, height = surface.get_size()
+        rect = surface.get_rect(
+            topleft=(round(x - anchor_x * width), round(y - anchor_y * height))
+        )
         screen.blit(surface, rect, special_flags=flags)
         return rect
 
