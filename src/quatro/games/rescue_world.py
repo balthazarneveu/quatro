@@ -6,7 +6,7 @@ and increases when turning to the right.
 
 import math
 import random
-from typing import List, Optional, Tuple
+from typing import List, Tuple
 
 WORLD_RADIUS = 260.0
 SPEED = 30.0  # units per second
@@ -332,17 +332,3 @@ class World:
                     shark.rest = SHARK_REST
                     events.append((LOST, animal))
         return events
-
-
-def steering_from_lean(
-    lean: Optional[float],
-    neutral: float = 0.0,
-    dead_zone: float = 2.5,
-    max_lean: float = 17.0,
-) -> float:
-    """From -1 to 1. Angles in degrees: nothing happens in the dead zone."""
-    if lean is None:
-        return 0.0
-    lean -= neutral
-    strength = (abs(lean) - dead_zone) / (max_lean - dead_zone)
-    return math.copysign(min(max(strength, 0.0), 1.0), lean)

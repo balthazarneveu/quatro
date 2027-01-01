@@ -6,14 +6,16 @@ import mediapipe as mp
 import numpy as np
 
 from quatro.control.camera.base import CameraController
-from quatro.control.camera.lean import HIPS, SHOULDERS, compute_lean
+from quatro.control.camera.lean import EARS, EYES, HIPS, SHOULDERS, compute_lean
 from quatro.control.motion_detection_heuristics import HeuristicsDetector
 
 MIN_HAND_SIZE = 0.2  # Relative to the image size
 INDEX_FINGER_TIP = mp.solutions.hands.HandLandmark.INDEX_FINGER_TIP
 WRIST = mp.solutions.hands.HandLandmark.WRIST
 NOSE = mp.solutions.pose.PoseLandmark.NOSE
-MEDIAPIPE_JOINTS = (11, 12, 23, 24)  # Shoulders, then hips
+# Same order as the COCO joints
+LEAN_JOINTS = EYES + EARS + SHOULDERS + HIPS
+MEDIAPIPE_JOINTS = (2, 5, 7, 8, 11, 12, 23, 24)
 
 
 class MediaPipeController(CameraController):
@@ -116,7 +118,7 @@ class MediaPipeController(CameraController):
                 body.landmark[joint].y * height,
                 body.landmark[joint].visibility,
             )
-            for index, joint in zip(SHOULDERS + HIPS, MEDIAPIPE_JOINTS)
+            for index, joint in zip(LEAN_JOINTS, MEDIAPIPE_JOINTS)
         }
         self.current_lean = compute_lean(keypoints)
         nose = body.landmark[NOSE]

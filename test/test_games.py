@@ -6,7 +6,7 @@ import pygame
 import pytest
 
 from quatro.control.properties import KEYBOARD, WEBCAM
-from quatro.games import boat_rescue, running_bunny, thirsty_lion
+from quatro.games import boat_rescue, moto_race, running_bunny, thirsty_lion
 from quatro.games.common import DIFFICULTY, HARD, MAX_SCORE_WIN, SCORE, WIN
 from quatro.system.quit import QUIT
 
@@ -40,6 +40,7 @@ def fast_clock(monkeypatch):
         thirsty_lion.launch_thirsty_lion,
         running_bunny.launch_running_bunny,
         boat_rescue.launch_boat_rescue,
+        moto_race.launch_moto_race,
     ],
 )
 def test_play_until_quit(launch):

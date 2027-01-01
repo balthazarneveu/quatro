@@ -8,9 +8,9 @@ from typing import Optional, Sequence, Tuple
 import pygame
 
 from quatro.control.camera import create_camera_controller
+from quatro.control.lean_control import LeanControl
 from quatro.control.properties import KEYBOARD, WEBCAM
 from quatro.engine.pinhole_camera import Camera
-from quatro.engine.smoothing import SmoothFollower
 from quatro.games.common import DEFAULT_GAME_CONFIG, DIFFICULTY, EASY, SCORE, WIN
 from quatro.games.rescue_world import (
     BUMPED,
@@ -23,12 +23,11 @@ from quatro.games.rescue_world import (
     TURBO,
     WAITING,
     World,
-    steering_from_lean,
 )
 from quatro.graphics.animation import sea_sprites
 from quatro.graphics.canvas import vertical_gradient
 from quatro.graphics.depth_sprite import DepthSprite
-from quatro.graphics.hud import draw_banner, get_font
+from quatro.graphics.hud import draw_banner, draw_victory, format_time, get_font
 from quatro.graphics.particles import Particles
 from quatro.sound.sound import (
     pause_all_sounds,
@@ -45,62 +44,12 @@ from quatro.system.window import init_screen
 BOAT_Z = 62.0  # Distance between the camera and the boat
 CAMERA_HEIGHT, CAMERA_PITCH = 42.0, -18.0
 BOAT_WIDTH = 21.0
-CALIBRATION_DURATION = 2.0  # seconds
-MAX_NEUTRAL_LEAN = 8.0  # degrees. The camera may not be perfectly straight
-LOST_PLAYER_DELAY = 1.5  # seconds before stopping the boat
 WIN_DURATION = 8.0
 STAR_TIMES = (100.0, 160.0)  # Less than this for 3 stars, 2 stars
 
 WAVE_TILE = 150.0  # The pattern of the waves is repeated
 SPLASH = [(255, 255, 255), (190, 236, 250), (130, 210, 236)]
 CONFETTI = [(255, 90, 90), (255, 210, 80), (110, 220, 140), (120, 180, 255)]
-
-
-class LeanControl:
-    """Steering between -1 and 1, from the lean of the player or the keyboard."""
-
-    def __init__(self, body_control=None):
-        self.body_control = body_control
-        self.follower = SmoothFollower(0.2)
-        self.steering = 0.0
-        self.neutral = 0.0
-        self.samples = []
-        self.calibration = 0.0  # Duration
-        self.missing = 0.0  # Time without seeing the player
-
-    @property
-    def ready(self) -> bool:
-        return self.body_control is None or self.calibration >= CALIBRATION_DURATION
-
-    @property
-    def player_visible(self) -> bool:
-        return self.body_control is None or self.missing < LOST_PLAYER_DELAY
-
-    def update(self, dt: float, keys=None) -> None:
-        target = 0.0
-        if self.body_control is not None:
-            self.body_control.process_webcam()
-            lean = self.body_control.current_lean
-            self.missing = self.missing + dt if lean is None else 0.0
-            if lean is not None and not self.ready:
-                self._calibrate(lean, dt)
-            elif self.ready:
-                target = steering_from_lean(lean, self.neutral)
-        if keys is not None:
-            direction = keys[pygame.K_RIGHT] - keys[pygame.K_LEFT]
-            if direction:
-                target = float(direction)
-                # It's possible to play without standing in front of the camera
-                self.missing = 0.0
-                self.calibration = CALIBRATION_DURATION
-        self.steering = self.follower.update(self.steering, target, dt)
-
-    def _calibrate(self, lean: float, dt: float) -> None:
-        """The player stands straight at the beginning."""
-        self.samples.append(lean)
-        self.calibration += dt
-        median = sorted(self.samples)[len(self.samples) // 2]
-        self.neutral = min(max(median, -MAX_NEUTRAL_LEAN), MAX_NEUTRAL_LEAN)
 
 
 @lru_cache(maxsize=300)
@@ -373,24 +322,6 @@ def count_stars(duration: float) -> int:
     return 3 - sum(duration > limit for limit in STAR_TIMES)
 
 
-def draw_victory(screen: pygame.Surface, duration: float, zoom: float) -> None:
-    draw_banner(screen, "GAGNÉ !", round(150 * zoom))
-    center = pygame.Vector2(screen.get_width() / 2, screen.get_height() * 0.36)
-    for index in range(3):
-        won = index < count_stars(duration)
-        points = []
-        for step in range(10):
-            radius = (62 if step % 2 == 0 else 27) * zoom
-            point = pygame.Vector2(0, -radius).rotate(step * 36)
-            points.append(center + point + ((index - 1) * 140 * zoom, 0))
-        pygame.draw.polygon(screen, (255, 214, 70) if won else (90, 110, 140), points)
-        pygame.draw.polygon(screen, (120, 70, 20), points, max(2, round(5 * zoom)))
-    minutes, seconds = divmod(int(duration), 60)
-    font = get_font(round(80 * zoom))
-    text = font.render(f"{minutes}:{seconds:02d}", True, (40, 34, 70))
-    screen.blit(text, text.get_rect(center=center + (0, 110 * zoom)))
-
-
 def handle_events(events, world: World, view: SeaView) -> None:
     """Sounds and splashes"""
     for event, element in events:
@@ -464,7 +395,7 @@ def launch_boat_rescue(
             if win_time == 0:
                 play_sound("shimmer_win")
             win_time += dt
-            draw_victory(screen, world.time, view.zoom)
+            draw_victory(screen, count_stars(world.time), format_time(world.time))
             if random.random() < 8 * dt:
                 position = (
                     random.uniform(0.1, 0.9) * screen.get_width(),

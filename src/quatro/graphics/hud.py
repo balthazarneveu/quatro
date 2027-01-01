@@ -65,3 +65,26 @@ def draw_icons_gauge(
     left = (screen.get_width() - step * max_score) // 2
     for index in range(max_score):
         screen.blit(icon if index < score else empty_icon, (left + index * step, 14))
+
+
+def format_time(duration: float) -> str:
+    minutes, seconds = divmod(int(duration), 60)
+    return f"{minutes}:{seconds:02d}"
+
+
+def draw_victory(screen: pygame.Surface, stars: int, text: str) -> None:
+    """Winning message, with up to 3 stars"""
+    zoom = screen.get_height() / 1280
+    draw_banner(screen, "GAGNÉ !", round(150 * zoom))
+    center = pygame.Vector2(screen.get_width() / 2, screen.get_height() * 0.36)
+    for index in range(3):
+        points = []
+        for step in range(10):
+            radius = (62 if step % 2 == 0 else 27) * zoom
+            point = pygame.Vector2(0, -radius).rotate(step * 36)
+            points.append(center + point + ((index - 1) * 140 * zoom, 0))
+        color = (255, 214, 70) if index < stars else (90, 110, 140)
+        pygame.draw.polygon(screen, color, points)
+        pygame.draw.polygon(screen, (120, 70, 20), points, max(2, round(5 * zoom)))
+    image = get_font(round(80 * zoom)).render(text, True, (40, 34, 70))
+    screen.blit(image, image.get_rect(center=center + (0, 110 * zoom)))

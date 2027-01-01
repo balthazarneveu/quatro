@@ -5,6 +5,7 @@ import pygame
 import pytest
 
 from quatro.control.camera.lean import compute_lean
+from quatro.control.lean_control import LeanControl, steering_from_lean
 from quatro.control.properties import WEBCAM
 from quatro.games import boat_rescue
 from quatro.games.common import SCORE, WIN
@@ -14,7 +15,6 @@ from quatro.games.rescue_world import (
     TOWED,
     WAITING,
     World,
-    steering_from_lean,
 )
 
 
@@ -41,6 +41,31 @@ def create_body(lean, x=320.0, hips=0.9, shoulders=0.9):
 @pytest.mark.parametrize("x", [100, 500])  # Wherever the player is
 def test_lean(lean, hips, x):
     assert compute_lean(create_body(lean, x, hips)) == pytest.approx(lean, abs=0.01)
+
+
+def test_lean_without_jump_when_hips_appear():
+    """The shoulders and the hips never give exactly the same angle"""
+    leans = []
+    for step in range(101):
+        body = create_body(15, hips=step / 100)
+        body[11], body[12] = (
+            (x + 20, y, confidence) for x, y, confidence in (body[11], body[12])
+        )
+        leans.append(compute_lean(body))
+    assert max(abs(a - b) for a, b in zip(leans, leans[1:])) < 0.5
+    assert abs(leans[0] - leans[-1]) > 4
+
+
+def test_lean_ignores_hips_out_of_the_image():
+    body = create_body(15)
+    body[11], body[12] = (380, 200, 0.9), (420, 200, 0.9)
+    assert compute_lean(body) == pytest.approx(15)
+
+
+def test_lean_from_the_head():
+    body = create_body(15, shoulders=0.1)
+    body[3], body[4] = (360, 110, 0.8), (300, 110 - 60 * math.tan(0.2), 0.8)
+    assert compute_lean(body) == pytest.approx(math.degrees(0.2))
 
 
 def test_lean_unknown():
@@ -133,7 +158,7 @@ def test_win_by_leaning(monkeypatch):
 
 def test_boat_stops_when_the_player_leaves():
     body = FakeBody()
-    control = boat_rescue.LeanControl(body)
+    control = LeanControl(body)
     for _ in range(150):
         control.update(1 / 60)
     assert control.ready and control.neutral == pytest.approx(body.TILT)
