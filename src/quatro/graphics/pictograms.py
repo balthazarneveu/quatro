@@ -15,6 +15,13 @@ HOLD_HANDLEBARS = "hold_handlebars"
 TURN_HANDLEBARS = "turn_handlebars"
 TWO_PLAYERS = "two_players"  # Somebody else can join by raising a hand
 TIME_OUT = "time_out"
+MOVE_SIDE = "move_side"  # Step to the left and to the right
+FLAP = "flap"  # Like wings
+ARMS_UP = "arms_up"
+CROUCH_JUMP = "crouch_jump"
+CROUCH = "crouch"
+SWIM = "swim"
+TOUCH = "touch"  # Move the hands over the things
 
 SIZE = 300  # Of the drawings, in pixels
 SMOOTHING = 2
@@ -181,7 +188,128 @@ def _draw_time_out(drawing: _Drawing, phase: float) -> None:
     drawing.line([(x, y - 42), (x, y), (x - 26, y - 20)], DARK, 9)
 
 
+def _draw_move_side(drawing: _Drawing, phase: float) -> None:
+    swing = math.sin(2 * math.pi * phase)
+    speed = math.cos(2 * math.pi * phase)
+    step = 6 * abs(math.sin(phase * 40)) * min(1.0, 2 * abs(speed))
+    drawing.figure(150 + 62 * swing, 138 - step, _arms(24, 24), scale=0.66)
+    if abs(speed) > 0.3:
+        side = 1 if speed > 0 else -1
+        x = 150 + side * 62
+        drawing.line([(x - side * 52, 272), (x + side * 24, 272)], ACCENT, 11)
+        points = [(x + side * 6, 256), (x + side * 26, 272), (x + side * 6, 288)]
+        drawing.line(points, ACCENT, 11)
+
+
+def _draw_arms(drawing: _Drawing, angle: float, y=128.0, fore=None, scale=0.78):
+    arms = _arms(angle, angle, fore, fore)
+    drawing.figure(150, y, arms, scale=scale)
+    for side in (0, 1):
+        drawing.circle(*_hand_position(arms, side, 150, y, scale), 19, HANDS)
+
+
+def _draw_flap(drawing: _Drawing, phase: float) -> None:
+    """Two flaps: the body goes up when the arms go down"""
+    swing = math.cos(4 * math.pi * phase)
+    _draw_arms(drawing, 92 + 52 * swing, 128 + 9 * swing, 92 + 66 * swing)
+
+
+def _draw_arms_up(drawing: _Drawing, phase: float) -> None:
+    up = _ease(0.5 - 0.9 * math.cos(2 * math.pi * phase))
+    _draw_arms(drawing, 18 + 150 * up)
+    if up > 0.5:
+        for side in (-1, 1):
+            x = 150 + side * 96
+            drawing.line([(x - 15, 84), (x, 66), (x + 15, 84)], ACCENT, 11)
+            drawing.line([(x, 68), (x, 112)], ACCENT, 11)
+
+
+def _draw_legs_moving(drawing: _Drawing, height: float, angle: float) -> None:
+    """Knees bent when the height is negative, feet off the ground when it is positive"""
+    ground = 262.0
+    hips = 190.0 - height
+    feet = ground - max(height, 0.0)
+    knee = 14 + 0.9 * max(-height, 0.0)
+    arms = _arms(angle, angle)
+    shoulders = hips - 62
+    for side in (-1, 1):
+        points = [
+            (150 + side * 11, hips),
+            (150 + side * knee, (hips + feet) / 2),
+            (150 + side * 13, feet),
+        ]
+        drawing.line(points, BODY, 21)
+    drawing.line([(150, shoulders + 12), (150, hips)], BODY, 52)
+    drawing.line([(150, shoulders), (150, shoulders - 30)], BODY, 17)
+    drawing.circle(150, shoulders - 45, 25, BODY)
+    for side, sign in enumerate((-1, 1)):
+        shoulder = pygame.Vector2(150 + sign * 24, shoulders + 6)
+        hand = shoulder + arms[side][0] * 74
+        drawing.line([shoulder, hand], BODY, 17)
+        drawing.circle(*hand, 15, HANDS)
+    drawing.line([(84, 277), (216, 277)], ACCENT, 7)
+
+
+def _draw_crouch_jump(drawing: _Drawing, phase: float) -> None:
+    if phase < 0.5:
+        height = -46 * _ease(phase / 0.25)
+    else:
+        height = -46 + 98 * math.sin(math.pi * min((phase - 0.5) / 0.4, 1.0))
+        height = max(height, 0.0) if phase > 0.8 else height
+    _draw_legs_moving(drawing, height, 30 + max(height, 0) * 1.6)
+
+
+def _draw_crouch(drawing: _Drawing, phase: float) -> None:
+    down = _ease(0.5 - 0.9 * math.cos(2 * math.pi * phase))
+    _draw_legs_moving(drawing, -50 * down, 28)
+
+
+def _draw_swim(drawing: _Drawing, phase: float) -> None:
+    """Breaststroke: hands together in front of the head, then wide circles"""
+    turn = 2 * phase % 1.0
+    if turn < 0.55:
+        upper = 172 - 122 * _ease(turn / 0.55)
+        fore = upper
+    else:
+        ratio = _ease((turn - 0.55) / 0.45)
+        upper = 50 + 122 * ratio
+        fore = 50 + 122 * ratio + 75 * math.sin(math.pi * ratio)
+    _draw_arms(drawing, upper, 132, fore)
+    for side in (-1, 1):  # Waves
+        points = [
+            (150 + side * (62 + 11 * i), 246 + 7 * math.sin(i * 1.6 + phase * 12))
+            for i in range(6)
+        ]
+        drawing.line(points, (120, 200, 255), 8)
+
+
+def _draw_touch(drawing: _Drawing, phase: float) -> None:
+    """One hand reaches a star, then the other one"""
+    for side in (0, 1):
+        ratio = math.sin(2 * math.pi * phase) * (1 if side else -1)
+        center = pygame.Vector2(244 if side else 56, 84)
+        size = 31 if ratio > 0.75 else 21
+        points = [
+            center + pygame.Vector2(0, -size * (0.45 if k % 2 else 1)).rotate(36 * k)
+            for k in range(10)
+        ]
+        points = [point * SMOOTHING for point in points]
+        pygame.draw.polygon(drawing.image, HANDS if ratio > 0.75 else ACCENT, points)
+    swing = math.sin(2 * math.pi * phase)
+    arms = _arms(24 + 98 * _ease(-swing * 1.3), 24 + 98 * _ease(swing * 1.3))
+    drawing.figure(150, 138, arms)
+    for side in (0, 1):
+        drawing.circle(*_hand_position(arms, side, 150, 138), 18, HANDS)
+
+
 _DRAWINGS = {
+    MOVE_SIDE: _draw_move_side,
+    FLAP: _draw_flap,
+    ARMS_UP: _draw_arms_up,
+    CROUCH_JUMP: _draw_crouch_jump,
+    CROUCH: _draw_crouch,
+    SWIM: _draw_swim,
+    TOUCH: _draw_touch,
     WHERE: _draw_where,
     SHOW_HANDS: _draw_show_hands,
     STAND_STRAIGHT: _draw_stand_straight,

@@ -9,8 +9,9 @@ import pygame
 
 from quatro.control.camera import create_camera_controller
 from quatro.control.lean_control import LeanControl
-from quatro.control.properties import KEYBOARD, WEBCAM
-from quatro.games.common import DEFAULT_GAME_CONFIG, SCORE, WIN
+from quatro.control.properties import KEYBOARD
+from quatro.engine.scene import Scene, run_scene
+from quatro.games.common import DEFAULT_GAME_CONFIG
 from quatro.games.moto_track import (
     CHECKPOINT,
     COIN,
@@ -28,15 +29,8 @@ from quatro.games.moto_track import (
     Race,
 )
 from quatro.graphics.animation import road_sprites
-from quatro.graphics.countdown import (
-    COUNTDOWN_SOUNDS,
-    Countdown,
-    create_traffic_light,
-    draw_loading,
-)
 from quatro.graphics.depth_sprite import DepthSprite, fog_amount
 from quatro.graphics.hud import (
-    draw_banner,
     draw_marker_status,
     draw_victory,
     format_time,
@@ -50,18 +44,8 @@ from quatro.graphics.pictograms import (
     WHERE,
     draw_pictogram,
 )
-from quatro.sound.sound import (
-    pause_all_sounds,
-    play_sound,
-    preload_sounds,
-    stop_all_sounds,
-    toggle_audio,
-)
+from quatro.sound.sound import play_sound
 from quatro.sound.voice import voice
-from quatro.system.input_handler import KeyDebouncer
-from quatro.system.performance_tracker import PerformanceTracker
-from quatro.system.quit import handle_quit
-from quatro.system.window import init_screen
 
 BIKE_Z = 23.0  # Distance between the camera and the motorcycle
 CAMERA_HEIGHT = 15.0
@@ -71,6 +55,10 @@ DRAW_SEGMENTS = 68
 BIKE_WIDTH = 7.2
 MAX_TILT = 30  # degrees
 END_DURATION = 7.0
+# In the adventure
+SHORT_STAGES = 2
+SHORT_EXTRA_TIME = 30.0  # seconds
+SHORT_END_DURATION = 1.5
 STAR_TIMES = (103.0, 115.0)  # Less than this for 3 stars, 2 stars
 
 CONFETTI = [(255, 90, 90), (255, 210, 80), (110, 220, 140), (120, 180, 255)]
@@ -484,6 +472,84 @@ def handle_events(events, race: Race, view: RoadView) -> None:
             voice.say("time_out", now=True)
 
 
+class MotoScene(Scene):
+    MUSIC = "groovy_shake"
+    SOUNDS = ("beep", "win", "rock_hits_lion", "booing", "shimmer_win")
+    GOAL = "moto"
+
+    def __init__(self, screen: pygame.Surface, body_control=None, *args, **kwargs):
+        super().__init__(screen, body_control, *args, **kwargs)
+        self.view = RoadView(screen)
+        self.race = Race()
+        self.control = LeanControl(body_control, use_hands=True)
+        self.stages = NUM_STAGES  # Number of landscapes before leaving
+        if self.short:
+            self.stages = SHORT_STAGES
+            self._start_from(random.randint(0, NUM_STAGES - SHORT_STAGES))
+        self.hint_time = 4.0
+        self.end_time = 0.0
+
+    def _start_from(self, stage: int) -> None:
+        """Another landscape each time. No hurry"""
+        self.race.position = float(stage * STAGE_SEGMENTS * SEGMENT)
+        self.race.time_left += SHORT_EXTRA_TIME
+        self.view.sky_stage = self.view.previous_sky = stage
+
+    @property
+    def leaving(self) -> bool:
+        return self.race.over or self.stages == 0
+
+    def update(self, dt: float, keys=None) -> None:
+        control, race = self.control, self.race
+        control.update(dt, keys)
+        playing = control.started and control.player_visible
+        if not playing and not race.over:
+            voice.remind("where")
+        elif self.countdown.running and not control.ready:
+            voice.remind("hold_handlebars")
+        self.countdown.update(dt, playing, control.ready)
+        racing = playing and not self.countdown.running
+        if racing:
+            self.hint_time -= dt
+        events = race.update(dt, control.steering, racing)
+        self.stages -= sum(event in (CHECKPOINT, FINISH) for event in events)
+        handle_events(events, race, self.view)
+        self.view.update(race, dt)
+        self.score = int(100 * min(race.position / TRACK_LENGTH, 1.0))
+        if self.leaving:
+            self.end_time += dt
+            self.won = not race.lost
+            if self.won and random.random() < 8 * dt:
+                position = (
+                    random.uniform(0.1, 0.9) * self.screen.get_width(),
+                    random.uniform(0.1, 0.5) * self.screen.get_height(),
+                )
+                self.view.particles.burst(position, CONFETTI, 40, 500, 9, 1.2)
+            limit = SHORT_END_DURATION if self.short else END_DURATION
+            self.finished = self.end_time > limit
+
+    def draw(self) -> None:
+        screen, race, control = self.screen, self.race, self.control
+        self.view.draw(race)
+        self.view.draw_hud(race)
+        if control.marker_angle is not None:
+            draw_marker_status(screen, control.marker_angle)
+        visible = control.started and control.player_visible
+        if race.finished and not self.short:
+            draw_victory(screen, count_stars(race.time), format_time(race.time))
+        elif race.lost:
+            draw_pictogram(screen, CLOCK, 0.4, 1.5)
+        elif self.countdown.visible:
+            self.countdown.draw(HOLD_HANDLEBARS if visible else WHERE)
+        elif not visible:
+            draw_pictogram(screen, WHERE)
+        elif self.hint_time > 0:
+            draw_pictogram(screen, TURN_HANDLEBARS, 0.87, 0.75)
+        if self.debug:
+            text = f"{control.steering:.2f} neutral {control.neutral:.1f}"
+            screen.blit(get_font(36).render(text, True, (255, 0, 0)), (10, 300))
+
+
 def launch_moto_race(
     resolution: Optional[Tuple[int, int]] = None,
     debug: bool = False,
@@ -492,89 +558,13 @@ def launch_moto_race(
     controller: Sequence[str] = (KEYBOARD,),
     log_performance: bool = False,
 ) -> dict:
-    performance_tracker = PerformanceTracker() if log_performance else None
-    context = {WIN: False, SCORE: 0}
-    screen = init_screen(resolution)
-    toggle_audio(audio)
-    voice.reset("groovy_shake")
-    screen.fill((54, 146, 230))
-    countdown = Countdown(screen, create_traffic_light(screen), goal="moto")
-    draw_loading(screen, countdown.lights)
-    view = RoadView(screen)
-    preload_sounds("beep", "win", "rock_hits_lion", "booing", "shimmer_win")
-    preload_sounds(*COUNTDOWN_SOUNDS)
-    race = Race()
-    body_control = (
-        create_camera_controller(track_marker=True) if WEBCAM in controller else None
+    return run_scene(
+        MotoScene,
+        lambda: create_camera_controller(track_marker=True),
+        resolution,
+        debug,
+        audio,
+        game_config,
+        controller,
+        log_performance,
     )
-    control = LeanControl(body_control, use_hands=True)
-    play_sound("groovy_shake", loop=-1)
-    key_debouncer = KeyDebouncer(cooldown_ms=200)
-    clock = pygame.time.Clock()
-    dt = 0.0
-    hint_time = 4.0
-    end_time = 0.0
-    pause = False
-    running = True
-    while running:
-        keys = pygame.key.get_pressed()
-        running = handle_quit(keys, context)
-        if KEYBOARD in controller and key_debouncer.is_key_pressed(
-            pygame.K_p, keys=keys
-        ):
-            pause = not pause
-            pause_all_sounds(pause)
-        if not pause:
-            control.update(dt, keys if KEYBOARD in controller else None)
-            playing = control.started and control.player_visible
-            voice.update(dt)
-            if not playing and not race.over:
-                voice.remind("where")
-            elif countdown.running and not control.ready:
-                voice.remind("hold_handlebars")
-            countdown.update(dt, playing, control.ready)
-            racing = playing and not countdown.running
-            handle_events(race.update(dt, control.steering, racing), race, view)
-            view.update(race, dt)
-
-        view.draw(race)
-        view.draw_hud(race)
-        if control.marker_angle is not None:
-            draw_marker_status(screen, control.marker_angle)
-        if pause:
-            draw_banner(screen, "PAUSE")
-        elif race.over:
-            end_time += dt
-            if race.finished:
-                draw_victory(screen, count_stars(race.time), format_time(race.time))
-                if random.random() < 8 * dt:
-                    position = (
-                        random.uniform(0.1, 0.9) * screen.get_width(),
-                        random.uniform(0.1, 0.5) * screen.get_height(),
-                    )
-                    view.particles.burst(position, CONFETTI, 40, 500, 9, 1.2)
-            else:
-                draw_pictogram(screen, CLOCK, 0.4, 1.5)
-            if end_time > END_DURATION:
-                running = False
-                context[WIN] = race.finished
-        elif countdown.visible:
-            countdown.draw(HOLD_HANDLEBARS if playing else WHERE)
-        elif not control.player_visible:
-            draw_pictogram(screen, WHERE)
-        elif hint_time > 0:
-            hint_time -= dt
-            draw_pictogram(screen, TURN_HANDLEBARS, 0.87, 0.75)
-        if debug:
-            text = f"{control.steering:.2f} neutral {control.neutral:.1f}"
-            screen.blit(get_font(36).render(text, True, (255, 0, 0)), (10, 300))
-
-        if performance_tracker:
-            performance_tracker.track_performance()
-        pygame.display.flip()
-        dt = min(clock.tick(60) / 1000, 0.05)
-    context[SCORE] = int(100 * min(race.position / TRACK_LENGTH, 1.0))
-    stop_all_sounds()
-    if body_control is not None:
-        body_control.release_resources()
-    return context

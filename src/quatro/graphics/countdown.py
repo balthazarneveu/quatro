@@ -207,12 +207,13 @@ class Countdown:
     def __init__(
         self,
         screen: pygame.Surface,
-        lights: Lights,
+        lights: Optional[Lights],
         go_sound: str = GO_SOUND,
         goal: str = "",
     ):
         """
         Args:
+            lights: May be None if the countdown is skipped
             goal: Name of the phrase saying what to do, when the game starts
         """
         self.goal = goal
@@ -225,6 +226,10 @@ class Countdown:
     def restart(self) -> None:
         self.step = -1  # Not started, then 3, 2, 1, and COUNT when it's time to go
         self.age = 0.0  # Time since the beginning of the step
+
+    def skip(self) -> None:
+        """The game starts immediately"""
+        self.step, self.age = COUNT, GO_DURATION
 
     @property
     def running(self) -> bool:

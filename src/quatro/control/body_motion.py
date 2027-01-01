@@ -1,0 +1,228 @@
+"""Simple gestures of one player: moving aside, flapping, jumping, crouching, raising arms.
+
+The legs are ignored, as they are often out of the image. All the lengths are relative to
+the width of the shoulders, whatever the size of the player and the distance to the camera.
+"""
+
+from collections import deque
+from typing import List, Optional
+
+import pygame
+
+from quatro.control.hands_control import (
+    IMAGE_WIDTH,
+    LOST_PLAYER_DELAY,
+    SHOULDERS,
+    find_hand,
+    locate,
+    measure_shoulders,
+)
+from quatro.control.lean_control import MAX_NEUTRAL_LEAN, steering_from_lean
+from quatro.engine.smoothing import SmoothFollower
+
+Vector = pygame.Vector2
+
+LEFT, RIGHT = 0, 1  # On the screen, like in a mirror
+SIDE_RANGE = 0.36  # Distance to the center of the image, relative to its width
+HAND_MEMORY = 0.6  # seconds. The detection often misses a fast hand
+RAISED = -0.35  # Height of the hands, y goes down
+WIDE = 1.15  # Horizontal distance between a hand and the middle of the shoulders
+FULL_SPEED = 4.0  # Of the hands: energy = 1
+ENERGY_RISE, ENERGY_FALL = 0.12, 0.45  # seconds
+MIN_STROKE = 0.5  # Downward move of the hands counting as a flap
+JUMP_HEIGHT = 0.24  # Of the shoulders
+JUMP_COOLDOWN = 0.6  # seconds
+CROUCH_START, CROUCH_END = 0.2, 0.75
+BASELINE_POSES = 40  # Usual height of the shoulders: median of the last ones
+MAX_POSE_INTERVAL = 0.3  # seconds
+
+
+class BodyMotion:
+    """Call `update` at each frame, then read the attributes.
+
+    side: -1 (left of the screen) to 1, follows the place of the player. Smooth
+    lean: -1 to 1, how much the body leans. Smooth
+    hands: position relative to the middle of the shoulders, [left, right] on the screen.
+        x goes to the right, y goes down. None if unknown
+    energy: 0 to 1 (or a bit more), how much both arms are moving. Smooth
+    energies: same thing for each arm
+    flapped: True during one frame, when both arms (or the only visible one) went down
+    jumped: True during one frame, when the player jumps
+    crouch: 0 to 1
+    """
+
+    def __init__(self, body_control=None):
+        self.body_control = body_control
+        self.side = self.lean = 0.0
+        self.hands: List[Optional[Vector]] = [None, None]
+        self.energies = [0.0, 0.0]
+        self.crouch = 0.0
+        self.flapped = self.jumped = False
+        self.height = 0.0  # Of the shoulders above their usual height
+        self.age = LOST_PLAYER_DELAY  # Of the last pose
+        self.time = 0.0
+        self._keypoints = None
+        self._side_follower, self._lean_follower = SmoothFollower(), SmoothFollower()
+        self._target_side = self._target_lean = self._target_crouch = 0.0
+        self._hand_ages = [HAND_MEMORY, HAND_MEMORY]
+        self._speeds = [0.0, 0.0]
+        self._strokes = [0.0, 0.0]
+        self._can_flap = True
+        self._leans, self._baseline = deque(maxlen=60), deque(maxlen=BASELINE_POSES)
+        self._unit = 0.0
+        self._jump_age = JUMP_COOLDOWN
+        self._in_the_air = False
+        self._key_flap = 0.0
+
+    @property
+    def visible(self) -> bool:
+        return self.body_control is None or self.age < LOST_PLAYER_DELAY
+
+    @property
+    def hands_visible(self) -> bool:
+        return self.body_control is None or any(h is not None for h in self.hands)
+
+    @property
+    def energy(self) -> float:
+        return sum(self.energies) / 2
+
+    def is_raised(self, side: int) -> bool:
+        hand = self.hands[side]
+        return hand is not None and hand.y < RAISED
+
+    @property
+    def arms_up(self) -> bool:
+        return self.is_raised(LEFT) and self.is_raised(RIGHT)
+
+    @property
+    def arms_wide(self) -> bool:
+        """Like a plane"""
+        return all(
+            hand is not None and abs(hand.x) > WIDE and abs(hand.y) < 0.8
+            for hand in self.hands
+        )
+
+    def update(self, dt: float, keys=None) -> None:
+        """Keys: left and right, up = arms up and jump, down = crouch, space = flap"""
+        self.time += dt
+        self.age += dt
+        self._jump_age += dt
+        self.flapped = self.jumped = False
+        for side in (LEFT, RIGHT):
+            self._hand_ages[side] += dt
+            if self._hand_ages[side] > HAND_MEMORY:
+                self.hands[side] = None
+        if self.body_control is not None:
+            self.body_control.process_webcam()
+            keypoints = getattr(self.body_control, "last_keypoints", None)
+            if keypoints is not None and keypoints is not self._keypoints:
+                interval = min(max(self.age, 0.03), MAX_POSE_INTERVAL)
+                self._keypoints = keypoints
+                self._see([(IMAGE_WIDTH - x, y, c) for x, y, c in keypoints], interval)
+                self.age = 0.0
+        if self.age > MAX_POSE_INTERVAL:
+            self._speeds = [0.0, 0.0]
+        side, lean = self._target_side, self._target_lean
+        crouch, speeds = self._target_crouch, self._speeds
+        if keys is not None:
+            direction = keys[pygame.K_RIGHT] - keys[pygame.K_LEFT]
+            if direction:
+                side = lean = float(direction)
+                self.age = 0.0
+            if keys[pygame.K_DOWN]:
+                crouch, self.age = 1.0, 0.0
+            if keys[pygame.K_UP]:
+                self.age = 0.0
+                self.hands = [Vector(-0.8, -1.3), Vector(0.8, -1.3)]
+                self._hand_ages = [0.0, 0.0]
+                self._jump()
+            if keys[pygame.K_SPACE]:
+                speeds, self.age = [FULL_SPEED, FULL_SPEED], 0.0
+                self._key_flap += dt
+                if self._key_flap > 0.45:
+                    self._key_flap = 0.0
+                    self.flapped = True
+        self.side = self._side_follower.update(self.side, side, dt)
+        self.lean = self._lean_follower.update(self.lean, lean, dt)
+        self.crouch += (crouch - self.crouch) * min(1.0, dt / 0.12)
+        for index, speed in enumerate(speeds):
+            energy = min(speed / FULL_SPEED, 1.3)
+            rising = energy > self.energies[index]
+            delay = ENERGY_RISE if rising else ENERGY_FALL
+            self.energies[index] += (energy - self.energies[index]) * min(
+                1.0, dt / delay
+            )
+
+    def _see(self, keypoints, interval: float) -> None:
+        """Keypoints in a mirrored image"""
+        center = locate(keypoints)
+        if center is None:
+            return
+        unit = measure_shoulders([keypoints[index] for index in SHOULDERS])[1]
+        if self.age > LOST_PLAYER_DELAY:  # Somebody else
+            self._baseline.clear()
+            self._leans.clear()
+            self._unit = unit
+        # The shoulders look closer when the player turns: do not trust it immediately
+        self._unit += (unit - self._unit) * (0.3 if unit > self._unit else 0.05)
+        offset = (center.x / IMAGE_WIDTH - 0.5) / SIDE_RANGE
+        self._target_side = min(max(offset * 1.35, -1.0), 1.0)
+        self._see_lean()
+        self._see_height(center.y)
+        self._see_hands(keypoints, center, interval)
+
+    def _see_lean(self) -> None:
+        lean = getattr(self.body_control, "current_lean", None)
+        if lean is None:
+            return
+        self._leans.append(lean)
+        neutral = sorted(self._leans)[len(self._leans) // 2]
+        neutral = min(max(neutral, -MAX_NEUTRAL_LEAN), MAX_NEUTRAL_LEAN)
+        self._target_lean = steering_from_lean(lean, neutral)
+
+    def _see_height(self, y: float) -> None:
+        self._baseline.append(y)
+        usual = sorted(self._baseline)[len(self._baseline) // 2]
+        self.height = (usual - y) / self._unit
+        ratio = (-self.height - CROUCH_START) / (CROUCH_END - CROUCH_START)
+        self._target_crouch = min(max(ratio, 0.0), 1.0)
+        if self.height > JUMP_HEIGHT:
+            self._jump()
+        elif self.height < 0.5 * JUMP_HEIGHT:
+            self._in_the_air = False
+
+    def _jump(self) -> None:
+        if not self._in_the_air and self._jump_age >= JUMP_COOLDOWN:
+            self.jumped = True
+            self._jump_age = 0.0
+        # The keyboard jumps again and again
+        self._in_the_air = self.body_control is not None
+
+    def _see_hands(self, keypoints, center: Vector, interval: float) -> None:
+        for side in (LEFT, RIGHT):
+            found = find_hand(keypoints, side)
+            if found is None:
+                self._speeds[side] *= 0.6
+                continue
+            hand = (found - center) / self._unit
+            previous = self.hands[side]
+            self.hands[side] = hand
+            self._hand_ages[side] = 0.0
+            if previous is None:
+                self._speeds[side] = self._strokes[side] = 0.0
+                continue
+            move = hand - previous
+            self._speeds[side] = max(move.length() - 0.06, 0.0) / interval
+            # Ends when the hand goes up again
+            self._strokes[side] = max(self._strokes[side] + move.y, 0.0)
+            if move.y < -0.05:
+                self._strokes[side] = 0.0
+                self._can_flap = True
+        strokes = [
+            stroke
+            for stroke, hand in zip(self._strokes, self.hands)
+            if hand is not None
+        ]
+        if self._can_flap and strokes and min(strokes) > MIN_STROKE:
+            self.flapped = True
+            self._can_flap = False  # Until the hands go up again

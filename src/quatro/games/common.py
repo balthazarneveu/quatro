@@ -8,11 +8,10 @@ from quatro.control.control import ControlledPlayer
 from quatro.engine.pinhole_camera import Camera
 from quatro.engine.planes import FacingWall, Floor
 from quatro.engine.primitives import Ellipse, Shape
+from quatro.engine.scene import SCORE, WIN  # noqa: F401
 from quatro.engine.smoothing import SmoothFollower
 
 MAX_SCORE_WIN = "max_score_win"
-SCORE = "score"
-WIN = "win"
 DIFFICULTY = "difficulty"
 EASY = 0
 MEDIUM = 1

@@ -12,8 +12,9 @@ import pygame
 
 from quatro.control.camera import create_camera_controller
 from quatro.control.hands_control import ELBOWS, NOSE, SHOULDERS, HandsControl, Player
-from quatro.control.properties import KEYBOARD, WEBCAM
-from quatro.games.common import DEFAULT_GAME_CONFIG, SCORE, WIN
+from quatro.control.properties import KEYBOARD
+from quatro.engine.scene import Scene, run_scene
+from quatro.games.common import DEFAULT_GAME_CONFIG
 from quatro.games.fruit_world import (
     BOMB,
     COMBO,
@@ -33,29 +34,13 @@ from quatro.games.fruit_world import (
 )
 from quatro.graphics.animation import fruit_sprites
 from quatro.graphics.animation.fruit_sprites import GLASS_INSIDE, GLASS_SIZE, JUICE
-from quatro.graphics.countdown import (
-    COUNTDOWN_SOUNDS,
-    Countdown,
-    Lights,
-    create_picture_lights,
-    draw_loading,
-)
-from quatro.graphics.hud import draw_banner, draw_victory, get_font, render_text
+from quatro.graphics.countdown import Lights, create_picture_lights
+from quatro.graphics.hud import draw_victory, get_font, render_text
 from quatro.graphics.particles import Particles
 from quatro.graphics.pictograms import TIME_OUT as CLOCK
 from quatro.graphics.pictograms import SHOW_HANDS, TWO_PLAYERS, WHERE, draw_pictogram
-from quatro.sound.sound import (
-    pause_all_sounds,
-    play_sound,
-    preload_sounds,
-    stop_all_sounds,
-    toggle_audio,
-)
+from quatro.sound.sound import play_sound
 from quatro.sound.voice import voice
-from quatro.system.input_handler import KeyDebouncer
-from quatro.system.performance_tracker import PerformanceTracker
-from quatro.system.quit import handle_quit
-from quatro.system.window import init_screen
 
 ANGLE_STEP = 15  # degrees between two prepared images
 TRAIL_DURATION = 0.22
@@ -76,6 +61,7 @@ DEMO_DURATION = 1.8  # Of the hand slicing the watermelon
 MESSAGE_DURATION = 1.6
 COUNTDOWN_FRUITS = ("strawberry", "orange", "kiwi")
 END_DURATION = 8.0
+SHORT_END_DURATION = 3.5  # In the adventure
 STAR_TIMES = (32.0, 16.0)  # More time left than this for 3 stars, 2 stars
 CONFETTI = [(255, 90, 90), (255, 210, 80), (110, 220, 140), (120, 180, 255)]
 SMOKE = [(70, 70, 84), (130, 130, 144), (255, 150, 60)]
@@ -587,6 +573,94 @@ def create_fruit_lights(screen: pygame.Surface) -> Lights:
     return create_picture_lights(screen, fruits, sliced)
 
 
+class FruitScene(Scene):
+    MUSIC = "groovy_shake"
+    SOUNDS = (
+        "slice_0",
+        "slice_1",
+        "slice_2",
+        "combo",
+        "explosion",
+        "win",
+        "shimmer_win",
+    )
+    GOAL = "fill_glass"
+    LOADING_COLOR = (128, 82, 58)
+
+    def __init__(self, screen: pygame.Surface, body_control=None, *args, **kwargs):
+        super().__init__(screen, body_control, *args, **kwargs)
+        self.view = FruitView(screen)
+        self.world = FruitWorld(screen.get_width() / self.view.zoom)
+        self.control = HandsControl((self.world.width, HEIGHT), body_control)
+        self.welcome_time = 0.0  # A second player has just arrived
+        self.end_time = 0.0
+
+    @classmethod
+    def create_lights(cls, screen: pygame.Surface) -> Lights:
+        return create_fruit_lights(screen)
+
+    def update(self, dt: float, keys=None) -> None:
+        control, world, view = self.control, self.world, self.view
+        mouse = None
+        if self.keyboard and pygame.mouse.get_pressed()[0]:
+            mouse = pygame.Vector2(pygame.mouse.get_pos()) / view.zoom
+        control.update(dt, mouse)
+        self.welcome_time -= dt
+        if len(control.players) > world.num_players and not world.over:
+            self.welcome_time = MESSAGE_DURATION
+            play_sound("combo")
+            voice.say("two_ninjas")
+        world.set_num_players(len(control.players))
+        playing = control.player_visible and control.hands_visible
+        hint = choose_hint(world, control)
+        if hint:
+            voice.remind(hint)
+        # Starts once the watermelon is sliced
+        self.countdown.update(dt, playing and world.started)
+        playing = playing and not self.countdown.running
+        for event in world.update(dt, control.segments, playing):
+            view.handle(event)
+            play_event(event)
+        view.update(world, control, dt)
+        self.score = world.points
+        if world.over:
+            self.end_time += dt
+            self.won = world.won
+            if world.won and random.random() < 8 * dt:
+                position = (
+                    random.uniform(0.1, 0.9) * view.width,
+                    random.uniform(0.1, 0.5) * view.height,
+                )
+                view.particles.burst(position, CONFETTI, 40, 500, 9, 1.2)
+            limit = SHORT_END_DURATION if self.short else END_DURATION
+            self.finished = self.end_time > limit
+
+    def draw(self) -> None:
+        screen, control, world = self.screen, self.control, self.world
+        self.view.draw(world, control)
+        self.view.draw_hud(world)
+        hint = choose_hint(world, control)
+        if world.over:
+            draw_end(self.view, world)
+        elif world.started and self.countdown.visible:
+            self.countdown.draw(hint or "")
+        elif hint in DRAWINGS:
+            draw_pictogram(screen, hint)
+        elif hint:
+            self.view.draw_slice_demo(world, len(control.players) > 1)
+            if len(control.players) == 1:  # It's even better together
+                draw_pictogram(screen, TWO_PLAYERS, 0.86, 0.75)
+        elif self.welcome_time > 0:
+            draw_pictogram(screen, TWO_PLAYERS)
+        if self.debug and control.people is not None:
+            ages = " ".join(f"{player.age:.1f}" for player in control.players)
+            hands = sum(hand.visible for hand in control.hands)
+            text = f"players seen {ages} s ago, {hands} hands, "
+            text += f"every {control.interval:.2f} s"
+            image = get_font(32).render(text, True, WHITE)
+            screen.blit(image, (10, self.view.height - 40))
+
+
 def launch_fruit_ninja(
     resolution: Optional[Tuple[int, int]] = None,
     debug: bool = False,
@@ -595,103 +669,13 @@ def launch_fruit_ninja(
     controller: Sequence[str] = (KEYBOARD,),
     log_performance: bool = False,
 ) -> dict:
-    performance_tracker = PerformanceTracker() if log_performance else None
-    context = {WIN: False, SCORE: 0}
-    screen = init_screen(resolution)
-    toggle_audio(audio)
-    voice.reset("groovy_shake")
-    screen.fill((128, 82, 58))
-    lights = create_fruit_lights(screen)
-    countdown = Countdown(screen, lights, goal="fill_glass")
-    draw_loading(screen, countdown.lights)
-    view = FruitView(screen)
-    preload_sounds("slice_0", "slice_1", "slice_2", "combo", "explosion")
-    preload_sounds("win", "shimmer_win", *COUNTDOWN_SOUNDS)
-    world = FruitWorld(screen.get_width() / view.zoom)
-    body_control = create_camera_controller() if WEBCAM in controller else None
-    control = HandsControl((world.width, HEIGHT), body_control)
-    play_sound("groovy_shake", loop=-1)
-    key_debouncer = KeyDebouncer(cooldown_ms=200)
-    clock = pygame.time.Clock()
-    dt = 0.0
-    welcome_time = 0.0  # A second player has just arrived
-    end_time = 0.0
-    pause = False
-    running = True
-    while running:
-        keys = pygame.key.get_pressed()
-        running = handle_quit(keys, context)
-        if KEYBOARD in controller and key_debouncer.is_key_pressed(
-            pygame.K_p, keys=keys
-        ):
-            pause = not pause
-            pause_all_sounds(pause)
-        if not pause:
-            mouse = None
-            if KEYBOARD in controller and pygame.mouse.get_pressed()[0]:
-                mouse = pygame.Vector2(pygame.mouse.get_pos()) / view.zoom
-            control.update(dt, mouse)
-            if len(control.players) > world.num_players and not world.over:
-                welcome_time = MESSAGE_DURATION
-                play_sound("combo")
-                voice.say("two_ninjas")
-            world.set_num_players(len(control.players))
-            playing = control.player_visible and control.hands_visible
-            # Starts once the watermelon is sliced
-            voice.update(dt)
-            hint = choose_hint(world, control)
-            if hint:
-                voice.remind(hint)
-            countdown.update(dt, playing and world.started)
-            playing = playing and not countdown.running
-            for event in world.update(dt, control.segments, playing):
-                view.handle(event)
-                play_event(event)
-            view.update(world, control, dt)
-
-        view.draw(world, control)
-        view.draw_hud(world)
-        hint = choose_hint(world, control)
-        if pause:
-            draw_banner(screen, "PAUSE")
-        elif world.over:
-            end_time += dt
-            draw_end(view, world)
-            if world.won and random.random() < 8 * dt:
-                position = (
-                    random.uniform(0.1, 0.9) * view.width,
-                    random.uniform(0.1, 0.5) * view.height,
-                )
-                view.particles.burst(position, CONFETTI, 40, 500, 9, 1.2)
-            if end_time > END_DURATION:
-                running = False
-                context[WIN] = world.won
-        elif world.started and countdown.visible:
-            countdown.draw(hint or "")
-        elif hint:
-            if hint in DRAWINGS:
-                draw_pictogram(screen, hint)
-            else:
-                view.draw_slice_demo(world, len(control.players) > 1)
-                if len(control.players) == 1:  # It's even better together
-                    draw_pictogram(screen, TWO_PLAYERS, 0.86, 0.75)
-        elif welcome_time > 0:
-            welcome_time -= dt
-            draw_pictogram(screen, TWO_PLAYERS)
-        if debug and control.people is not None:
-            ages = " ".join(f"{player.age:.1f}" for player in control.players)
-            hands = sum(hand.visible for hand in control.hands)
-            text = f"players seen {ages} s ago, {hands} hands, "
-            text += f"every {control.interval:.2f} s"
-            image = get_font(32).render(text, True, WHITE)
-            screen.blit(image, (10, view.height - 40))
-
-        if performance_tracker:
-            performance_tracker.track_performance()
-        pygame.display.flip()
-        dt = min(clock.tick(60) / 1000, 0.05)
-    context[SCORE] = world.points
-    stop_all_sounds()
-    if body_control is not None:
-        body_control.release_resources()
-    return context
+    return run_scene(
+        FruitScene,
+        lambda: create_camera_controller(),
+        resolution,
+        debug,
+        audio,
+        game_config,
+        controller,
+        log_performance,
+    )

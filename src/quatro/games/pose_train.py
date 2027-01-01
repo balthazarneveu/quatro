@@ -9,8 +9,9 @@ import pygame
 
 from quatro.control.camera import create_camera_controller
 from quatro.control.pose_control import BodyPose, PoseControl
-from quatro.control.properties import KEYBOARD, WEBCAM
-from quatro.games.common import DEFAULT_GAME_CONFIG, SCORE, WIN
+from quatro.control.properties import KEYBOARD
+from quatro.engine.scene import Scene, run_scene
+from quatro.games.common import DEFAULT_GAME_CONFIG
 from quatro.games.pose_world import (
     ARRIVED,
     DEPARTURE,
@@ -35,27 +36,12 @@ from quatro.graphics.animation.train_sprites import (
     get_arm_points,
 )
 from quatro.graphics.depth_sprite import DepthSprite, fog_amount
-from quatro.graphics.countdown import (
-    COUNTDOWN_SOUNDS,
-    Countdown,
-    create_railway_signal,
-    draw_loading,
-)
-from quatro.graphics.hud import draw_banner, draw_victory, get_font
+from quatro.graphics.countdown import Lights, create_railway_signal
+from quatro.graphics.hud import draw_victory, get_font
 from quatro.graphics.particles import Particles
 from quatro.graphics.pictograms import SHOW_HANDS, WHERE, draw_pictogram
-from quatro.sound.sound import (
-    pause_all_sounds,
-    play_sound,
-    preload_sounds,
-    stop_all_sounds,
-    toggle_audio,
-)
+from quatro.sound.sound import play_sound
 from quatro.sound.voice import voice
-from quatro.system.input_handler import KeyDebouncer
-from quatro.system.performance_tracker import PerformanceTracker
-from quatro.system.quit import handle_quit
-from quatro.system.window import init_screen
 
 FOCAL = 700.0
 HORIZON = 0.42  # Relative to the height of the screen
@@ -666,6 +652,104 @@ class Guide:
             voice.remind(pose, every=7)
 
 
+class TrainScene(Scene):
+    MUSIC = "chill_music"
+    SOUNDS = ("whistle", "win", "combo", "shimmer_win")
+    GOAL = "same_pose"
+    GO_SOUND = "whistle"
+    LOADING_COLOR = (92, 170, 220)
+
+    def __init__(self, screen: pygame.Surface, body_control=None, *args, **kwargs):
+        super().__init__(screen, body_control, *args, **kwargs)
+        self.world = TrainWorld()
+        self.view = TrainView(screen, self.world)
+        self.control = PoseControl(body_control)
+        self.guide = Guide()
+        self.end_time = 0.0
+
+    @classmethod
+    def create_lights(cls, screen: pygame.Surface) -> Lights:
+        return create_railway_signal(screen)
+
+    def update(self, dt: float, keys=None) -> None:
+        control, world = self.control, self.world
+        control.update(dt)
+        cheat = keys is not None and bool(keys[pygame.K_SPACE])
+        gate = world.gate
+        playing = control.player_visible or cheat
+        self.countdown.update(dt, playing)
+        playing = playing and not self.countdown.running
+        for event in world.update(dt, control.pose, playing, cheat):
+            if event in (OPEN, HELPED):
+                self.view.celebrate(gate)
+            play_event(event, world, gate)
+            if event == DEPARTURE and self.short:
+                self.finished = self.won = True  # Just one landscape
+        self.guide.update(world, control, playing)
+        self.view.update(world, control.pose, dt)
+        self.score = world.num_perfect
+        if world.arrived:
+            self.end_time += dt
+            if random.random() < 8 * dt:
+                position = (
+                    random.uniform(0.1, 0.9) * self.view.width,
+                    random.uniform(0.1, 0.5) * self.view.height,
+                )
+                self.view.particles.burst(position, CONFETTI, 40, 500, 9, 1.2)
+            self.finished = self.won = self.end_time > END_DURATION
+
+    def draw(self) -> None:
+        screen, world, control = self.screen, self.world, self.control
+        self.view.draw(world, control.pose)
+        self.view.draw_hud(world)
+        hint = choose_hint(control, world)
+        if world.arrived:
+            draw_victory(screen, count_stars(world.num_perfect), "")
+        elif self.countdown.visible:
+            self.countdown.draw(hint or "")
+        elif hint:
+            draw_pictogram(screen, hint)
+        if self.debug:
+            image = get_font(36).render(describe(control), True, (255, 0, 0))
+            screen.blit(image, (10, 90))
+
+
+def play_event(event: str, world: TrainWorld, gate: Optional[Gate]) -> None:
+    """Sounds"""
+    if event in (OPEN, HELPED):
+        play_sound("combo" if gate.perfect else "win")
+        spoken = random.choice(COMPLIMENTS)
+        if gate.perfect:
+            spoken = "perfect"
+        elif event == HELPED:
+            spoken = "continue"
+        voice.say(spoken, now=True)
+    elif event == STATION:
+        play_sound("shimmer_win")
+        voice.say(SPOKEN_FRIENDS[world.stage], "rest", now=True)
+    elif event == DEPARTURE:
+        play_sound("whistle")
+        voice.say("departure")
+    elif event == ARRIVED:
+        play_sound("whistle")
+        play_sound("shimmer_win")
+        voice.say("arrival", now=True)
+
+
+def describe(control: PoseControl) -> str:
+    """Angles of the arms, to debug"""
+    angles = []
+    for side, arm in enumerate(control.pose.arms):
+        for direction in (arm.upper, arm.fore):
+            if direction is None:
+                angles.append("?")
+            else:
+                x = direction.x if side else -direction.x
+                angle = math.degrees(math.atan2(x, direction.y))
+                angles.append(f"{angle:.0f}")
+    return " ".join(angles) + (" PROFILE" if control.pose.profile else "")
+
+
 def launch_pose_train(
     resolution: Optional[Tuple[int, int]] = None,
     debug: bool = False,
@@ -674,108 +758,13 @@ def launch_pose_train(
     controller: Sequence[str] = (KEYBOARD,),
     log_performance: bool = False,
 ) -> dict:
-    performance_tracker = PerformanceTracker() if log_performance else None
-    context = {WIN: False, SCORE: 0}
-    screen = init_screen(resolution)
-    toggle_audio(audio)
-    voice.reset("chill_music")
-    screen.fill((92, 170, 220))
-    lights = create_railway_signal(screen)
-    countdown = Countdown(screen, lights, go_sound="whistle", goal="same_pose")
-    draw_loading(screen, lights)
-    world = TrainWorld()
-    view = TrainView(screen, world)
-    guide = Guide()
-    preload_sounds("whistle", "win", "combo", "shimmer_win", *COUNTDOWN_SOUNDS)
-    body_control = create_camera_controller() if WEBCAM in controller else None
-    control = PoseControl(body_control)
-    play_sound("chill_music", loop=-1)
-    key_debouncer = KeyDebouncer(cooldown_ms=200)
-    clock = pygame.time.Clock()
-    dt = 0.0
-    end_time = 0.0
-    pause = False
-    running = True
-    while running:
-        keys = pygame.key.get_pressed()
-        running = handle_quit(keys, context)
-        if KEYBOARD in controller and key_debouncer.is_key_pressed(
-            pygame.K_p, keys=keys
-        ):
-            pause = not pause
-            pause_all_sounds(pause)
-        if not pause:
-            control.update(dt)
-            cheat = bool(KEYBOARD in controller and keys[pygame.K_SPACE])
-            gate = world.gate
-            playing = control.player_visible or cheat
-            countdown.update(dt, playing)
-            playing = playing and not countdown.running
-            voice.update(dt)
-            for event in world.update(dt, control.pose, playing, cheat):
-                if event in (OPEN, HELPED):
-                    view.celebrate(gate)
-                    play_sound("combo" if gate.perfect else "win")
-                    spoken = random.choice(COMPLIMENTS)
-                    if gate.perfect:
-                        spoken = "perfect"
-                    elif event == HELPED:
-                        spoken = "continue"
-                    voice.say(spoken, now=True)
-                elif event == STATION:
-                    play_sound("shimmer_win")
-                    voice.say(SPOKEN_FRIENDS[world.stage], "rest", now=True)
-                elif event == DEPARTURE:
-                    play_sound("whistle")
-                    voice.say("departure")
-                elif event == ARRIVED:
-                    play_sound("whistle")
-                    play_sound("shimmer_win")
-                    voice.say("arrival", now=True)
-            guide.update(world, control, playing)
-            view.update(world, control.pose, dt)
-
-        view.draw(world, control.pose)
-        view.draw_hud(world)
-        hint = choose_hint(control, world)
-        if pause:
-            draw_banner(screen, "PAUSE")
-        elif world.arrived:
-            end_time += dt
-            draw_victory(screen, count_stars(world.num_perfect), "")
-            if random.random() < 8 * dt:
-                position = (
-                    random.uniform(0.1, 0.9) * view.width,
-                    random.uniform(0.1, 0.5) * view.height,
-                )
-                view.particles.burst(position, CONFETTI, 40, 500, 9, 1.2)
-            if end_time > END_DURATION:
-                running = False
-                context[WIN] = True
-        elif countdown.visible:
-            countdown.draw(hint or "")
-        elif hint:
-            draw_pictogram(screen, hint)
-        if debug:
-            angles = []
-            for side, arm in enumerate(control.pose.arms):
-                for direction in (arm.upper, arm.fore):
-                    if direction is None:
-                        angles.append("?")
-                    else:
-                        x = direction.x if side else -direction.x
-                        angle = math.degrees(math.atan2(x, direction.y))
-                        angles.append(f"{angle:.0f}")
-            text = " ".join(angles) + (" PROFILE" if control.pose.profile else "")
-            image = get_font(36).render(text, True, (255, 0, 0))
-            screen.blit(image, (10, 90))
-
-        if performance_tracker:
-            performance_tracker.track_performance()
-        pygame.display.flip()
-        dt = min(clock.tick(60) / 1000, 0.05)
-    context[SCORE] = world.num_perfect
-    stop_all_sounds()
-    if body_control is not None:
-        body_control.release_resources()
-    return context
+    return run_scene(
+        TrainScene,
+        lambda: create_camera_controller(),
+        resolution,
+        debug,
+        audio,
+        game_config,
+        controller,
+        log_performance,
+    )

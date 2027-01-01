@@ -5,10 +5,11 @@ from typing import List, Optional, Sequence, Tuple
 import pygame
 
 from quatro.control.camera import create_camera_controller
-from quatro.control.properties import KEYBOARD, WEBCAM
+from quatro.control.properties import KEYBOARD
 from quatro.engine.endless_track import MovingElement, MovingTrack
 from quatro.engine.planes import WallElement
 from quatro.engine.primitives import Ellipse, Shape
+from quatro.engine.scene import Scene, run_scene
 from quatro.engine.smoothing import SmoothFollower
 from quatro.games.common import (
     DEFAULT_GAME_CONFIG,
@@ -18,9 +19,7 @@ from quatro.games.common import (
     PLAYER_Z,
     RED,
     RESTART_HEIGHT,
-    SCORE,
     SPEED,
-    WIN,
     WORLD_SCALE,
     Collectible,
     Hole,
@@ -41,12 +40,7 @@ from quatro.graphics.animation.obstacles import (
     create_mole_frame,
 )
 from quatro.graphics.background import draw_background_from_asset
-from quatro.graphics.countdown import (
-    COUNTDOWN_SOUNDS,
-    Countdown,
-    create_picture_lights,
-    draw_loading,
-)
+from quatro.graphics.countdown import Lights, create_picture_lights
 from quatro.graphics.depth_sprite import (
     DepthSprite,
     add_fog,
@@ -63,18 +57,8 @@ from quatro.graphics.night_field import (
     preload_wheat,
 )
 from quatro.graphics.particles import Particles
-from quatro.sound.sound import (
-    pause_all_sounds,
-    play_sound,
-    preload_sounds,
-    stop_all_sounds,
-    toggle_audio,
-)
+from quatro.sound.sound import play_sound
 from quatro.sound.voice import voice
-from quatro.system.input_handler import KeyDebouncer
-from quatro.system.performance_tracker import PerformanceTracker
-from quatro.system.quit import handle_quit
-from quatro.system.window import init_screen
 
 TRACK_WIDTH = 2.6 * WORLD_SCALE
 Z_SOURCE = 30.0 * WORLD_SCALE
@@ -393,6 +377,108 @@ def update_fall(player: Bunny, particles: Particles, dt: float) -> None:
         particles.burst(landing, DUST_COLORS, 24, speed=260)
 
 
+class BunnyScene(Scene):
+    MUSIC = "chill_music"
+    SOUNDS = ("beep", "booing", "bounce", "win", "shimmer_win")
+    GOAL = "bunny"
+    LOADING_COLOR = (20, 30, 60)
+
+    def __init__(self, screen: pygame.Surface, body_control=None, *args, **kwargs):
+        super().__init__(screen, body_control, *args, **kwargs)
+        self.max_score = self.config.get(MAX_SCORE_WIN, 10)
+        self.camera = create_camera(screen)
+        self.scenery = create_scenery(self.camera)
+        difficulty = self.config.get(DIFFICULTY, EASY)
+        self.elements = create_moving_elements(self.camera, difficulty)
+        self.player = Bunny(
+            0.0,
+            RESTART_HEIGHT,
+            PLAYER_Z,
+            size=5.0,
+            animation_speed=10,
+            camera=self.camera,
+        )
+        self.player.enabled = False  # Falls from the sky first
+        self.player.in_the_air = True
+        self.particles = Particles()
+        self.follower = SmoothFollower()
+        self.icons = create_carrot_icons()
+        self.winning = False
+        self.dt = 0.0  # Time to animate the bunny when it's drawn
+
+    @classmethod
+    def create_lights(cls, screen: pygame.Surface) -> Lights:
+        draw_background_from_asset(screen, "night_wheat_field")
+        return create_picture_lights(screen, [create_carrot()] * 3)
+
+    def update(self, dt: float, keys=None) -> None:
+        player = self.player
+        WheatRow.time += dt
+        self.particles.update(dt)
+        self.countdown.update(dt)
+        waiting = self.countdown.running
+        self.dt = 0.0 if waiting else dt
+        for track in self.scenery + self.elements:
+            track.move(dt=self.dt)
+        if player.enabled and not waiting:
+            self.score = handle_collisions(
+                player,
+                self.elements,
+                self.particles,
+                self.score,
+                debug_screen=self.screen if self.debug else None,
+            )
+        side_limit = TRACK_WIDTH - 1.5 * player.size
+        update_lateral_position(
+            player, self.body_control, TRACK_WIDTH, side_limit, self.follower, dt
+        )
+        update_fall(player, self.particles, dt)
+        if keys is not None:
+            handle_keyboard(keys, player, self.camera, dt)
+        if self.score >= self.max_score and not self.winning:
+            self._win()
+        if self.winning:
+            self._run_away(dt)
+
+    def _win(self) -> None:
+        self.winning = True
+        voice.say("win", now=True)
+        play_sound("shimmer_win")
+        self.elements = []
+        for track in self.scenery:
+            track.toggle_pause(True)
+        self.player.enabled = False
+
+    def _run_away(self, dt: float) -> None:
+        self.player.z += 20.0 * dt
+        if random.random() < 8 * dt:
+            position = (
+                random.uniform(0.1, 0.9) * self.screen.get_width(),
+                random.uniform(0.1, 0.5) * self.screen.get_height(),
+            )
+            self.particles.burst(position, CONFETTI_COLORS, 40, 500, 9, 1.2)
+        self.finished = self.won = self.player.z > 100.0
+
+    def draw(self) -> None:
+        screen, player = self.screen, self.player
+        draw_background_from_asset(screen, "night_wheat_field")
+        for track in self.scenery:
+            track.draw(screen)
+        draw_sorted(self.elements, screen, z_min=player.z)
+        player.draw_shadow(screen)
+        player.draw(screen, dt=self.dt)
+        self.dt = 0.0
+        draw_sorted(self.elements, screen, z_max=player.z)
+        if self.debug and player.bounding_box is not None:
+            pygame.draw.rect(screen, RED, player.bounding_box, 1)
+        self.particles.draw(screen)
+        draw_icons_gauge(screen, *self.icons, self.score, self.max_score)
+        if self.winning and not self.short:
+            draw_banner(screen, "GAGNÉ !")
+        elif not self.winning:
+            self.countdown.draw()
+
+
 def launch_running_bunny(
     resolution: Optional[Tuple[int, int]] = None,
     debug: bool = False,
@@ -401,121 +487,13 @@ def launch_running_bunny(
     controller: Sequence[str] = (KEYBOARD,),
     log_performance: bool = False,
 ) -> dict:
-    performance_tracker = PerformanceTracker() if log_performance else None
-    max_score = game_config.get(MAX_SCORE_WIN, 10)
-    context = {WIN: False, SCORE: 0}
-    screen = init_screen(resolution)
-    toggle_audio(audio)
-    voice.reset("chill_music")
-    draw_background_from_asset(screen, "night_wheat_field")
-    lights = create_picture_lights(screen, [create_carrot()] * 3)
-    countdown = Countdown(screen, lights, goal="bunny")
-    draw_loading(screen, countdown.lights)
-    preload_sounds("beep", "booing", "bounce", "win", "shimmer_win")
-    preload_sounds(*COUNTDOWN_SOUNDS)
-    key_debouncer = KeyDebouncer(cooldown_ms=200)
-    camera = create_camera(screen)
-    moving_tracks = create_scenery(camera)
-    moving_elements = create_moving_elements(camera, game_config.get(DIFFICULTY, EASY))
-    player = Bunny(
-        0.0, RESTART_HEIGHT, PLAYER_Z, size=5.0, animation_speed=10, camera=camera
+    return run_scene(
+        BunnyScene,
+        lambda: create_camera_controller(),
+        resolution,
+        debug,
+        audio,
+        game_config,
+        controller,
+        log_performance,
     )
-    player.enabled = False  # Falls from the sky first
-    player.in_the_air = True
-    particles = Particles()
-    follower = SmoothFollower()
-    icon, empty_icon = create_carrot_icons()
-    body_control = create_camera_controller() if WEBCAM in controller else None
-    play_sound("chill_music", loop=-1)
-
-    clock = pygame.time.Clock()
-    score = 0
-    dt = 0
-    running = True
-    pause = False
-    winning = False
-    while running:
-        keys = pygame.key.get_pressed()
-        running = handle_quit(keys, context)
-
-        # Draw and move the world
-        draw_background_from_asset(screen, "night_wheat_field")
-        if not pause:
-            WheatRow.time += dt
-            particles.update(dt)
-            voice.update(dt)
-            countdown.update(dt)
-        waiting = countdown.running
-        for track in moving_tracks + moving_elements:
-            track.move(dt=0 if waiting else dt)
-        for track in moving_tracks:
-            track.draw(screen)
-        draw_sorted(moving_elements, screen, z_min=player.z)
-        player.draw_shadow(screen)
-        player.draw(screen, dt=0 if pause or waiting else dt)
-        draw_sorted(moving_elements, screen, z_max=player.z)
-        if player.enabled and not pause and not waiting:
-            score = handle_collisions(
-                player,
-                moving_elements,
-                particles,
-                score,
-                debug_screen=screen if debug else None,
-            )
-        if debug and player.bounding_box is not None:
-            pygame.draw.rect(screen, RED, player.bounding_box, 1)
-        particles.draw(screen)
-        draw_icons_gauge(screen, icon, empty_icon, score, max_score)
-
-        # Controls
-        side_limit = TRACK_WIDTH - 1.5 * player.size
-        update_lateral_position(
-            player, body_control, TRACK_WIDTH, side_limit, follower, dt
-        )
-        update_fall(player, particles, dt)
-        if KEYBOARD in controller:
-            handle_keyboard(keys, player, camera, dt)
-            if key_debouncer.is_key_pressed(pygame.K_p, keys=keys):
-                pause = not pause
-                pause_all_sounds(pause)
-                for track in moving_tracks + moving_elements:
-                    track.toggle_pause(pause or winning)
-                for track in moving_elements:
-                    track.toggle_visibility(not pause)
-        if pause:
-            draw_banner(screen, "PAUSE")
-        elif not winning:
-            countdown.draw()
-        player.toggle_pause(pause)
-
-        # Win event: the bunny runs away
-        if score >= max_score and not winning:
-            winning = True
-            voice.say("win", now=True)
-            play_sound("shimmer_win")
-            moving_elements = []
-            for track in moving_tracks:
-                track.toggle_pause(True)
-            player.enabled = False
-        if winning and not pause:
-            player.z += 20.0 * dt
-            draw_banner(screen, "GAGNÉ !")
-            if random.random() < 8 * dt:
-                position = (
-                    random.uniform(0.1, 0.9) * screen.get_width(),
-                    random.uniform(0.1, 0.5) * screen.get_height(),
-                )
-                particles.burst(position, CONFETTI_COLORS, 40, 500, 9, 1.2)
-            if player.z > 100.0:
-                running = False
-                context[WIN] = True
-
-        if performance_tracker:
-            performance_tracker.track_performance()
-        pygame.display.flip()
-        dt = clock.tick(60) / 1000
-    context[SCORE] = score
-    stop_all_sounds()
-    if body_control is not None:
-        body_control.release_resources()
-    return context

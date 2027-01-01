@@ -60,6 +60,52 @@ SOUNDS = {
         PATH: ASSET_FOLDER / "sounds" / "count_go.wav",
     },
 }
+# Effects of the worlds of the adventure, see script/create_sounds.py
+EFFECTS = (
+    "sparkle",  # Something is collected
+    "chime_0",  # Five rising notes, for several things collected in a row
+    "chime_1",
+    "chime_2",
+    "chime_3",
+    "chime_4",
+    "magic",  # Something wonderful happens
+    "portal",
+    "bump",  # Soft: nothing serious
+    "whoosh",
+    "boing",
+    "land",
+    "flap",
+    "bubble",
+    "pop",
+    "splash",
+    "hoof",
+    "snow",
+    "croak",
+    "engine",
+)
+# One for each world, played continuously, see script/create_music.py
+MUSICS = tuple(
+    f"music_{name}"
+    for name in (
+        "moto",
+        "train",
+        "bunny",
+        "fruit",
+        "unicorn",
+        "butterfly",
+        "penguin",
+        "turtle",
+        "frog",
+        "fireflies",
+        "rocket",
+        "portal",
+        "finale",
+    )
+)
+for _name in EFFECTS:
+    SOUNDS[_name] = {PATH: ASSET_FOLDER / "sounds" / f"{_name}.wav"}
+for _name in MUSICS:
+    SOUNDS[_name] = {PATH: ASSET_FOLDER / "sounds" / "music" / f"{_name}.ogg"}
 
 if __name__ == "__main__":
     assert all(
