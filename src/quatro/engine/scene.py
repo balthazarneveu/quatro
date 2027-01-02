@@ -27,9 +27,11 @@ from quatro.sound.sound import (
     toggle_audio,
 )
 from quatro.sound.voice import voice
+from quatro.system import disk_cache
 from quatro.system.input_handler import KeyDebouncer
 from quatro.system.performance_tracker import PerformanceTracker
 from quatro.system.quit import handle_quit
+from quatro.system.session_log import open_session_log
 from quatro.system.window import init_screen
 
 MAX_DT = 0.05  # seconds. Slow motion instead of big jumps
@@ -128,6 +130,8 @@ def run_scene(
 def play_scene(scene: Scene, log_performance: bool = False) -> dict:
     """Until it's finished, or until the user quits"""
     performance_tracker = PerformanceTracker() if log_performance else None
+    # `saving`: somebody really plays, it's not a test
+    session_log = open_session_log() if disk_cache.saving else None
     context = {WIN: False, SCORE: 0}
     key_debouncer = KeyDebouncer(cooldown_ms=200)
     clock = pygame.time.Clock()
@@ -143,6 +147,8 @@ def play_scene(scene: Scene, log_performance: bool = False) -> dict:
         if not pause:
             voice.update(dt)
             scene.update(dt, keys if scene.keyboard else None)
+            if session_log:
+                session_log.update(scene, dt)
         scene.draw()
         if pause:
             draw_banner(scene.screen, "PAUSE")
@@ -153,5 +159,7 @@ def play_scene(scene: Scene, log_performance: bool = False) -> dict:
             performance_tracker.track_performance()
         pygame.display.flip()
         dt = min(clock.tick(scene.frame_rate) / 1000, MAX_DT)
+    if session_log:
+        session_log.close()
     context[SCORE] = scene.score
     return context

@@ -1,12 +1,13 @@
 import time
 from functools import lru_cache
-from typing import Dict, Optional
+from typing import Callable, Dict, List, Optional
 
 import pygame
 
 from quatro.sound.assets.sound_assets import PATH, SOUNDS
 
 mute = False
+listeners: List[Callable[[str], None]] = []  # Told about each sound being played
 
 
 class Playback:
@@ -106,6 +107,8 @@ def play_sound(sound_name: str, loop: int = 0) -> None:
         sound_name (str): Name of the sound to play
         loop (int): Number of times to repeat the sound (-1 for infinite)
     """
+    for listener in listeners:
+        listener(sound_name)
     if mute:
         return
     if loop < 0:
