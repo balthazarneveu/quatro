@@ -65,6 +65,12 @@ SOUNDS = {
     "count_go": {
         PATH: ASSET_FOLDER / "sounds" / "count_go.wav",
     },
+    "trumpet": {  # See script/create_elephant_sounds.py
+        PATH: ASSET_FOLDER / "sounds" / "trumpet.wav",
+    },
+    "crow": {  # See script/create_rooster_sounds.py
+        PATH: ASSET_FOLDER / "sounds" / "crow.wav",
+    },
 }
 # Effects of the worlds of the adventure, see script/create_sounds.py
 EFFECTS = (
@@ -124,6 +130,19 @@ MUSICS = tuple(
         "pizza",
         "weather",
         "paint",
+        "panda",
+        "raindrop",
+        "koala",
+        "dolphin",
+        "whale",
+        "rooster",
+        "shoal",
+        "fox",
+        "snails",
+        "mushroom",
+        "elephant",
+        "camel",
+        "zebra",
         "portal",
         "finale",
     )

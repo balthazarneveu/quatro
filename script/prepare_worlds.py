@@ -19,7 +19,8 @@ from quatro.games.worlds import WORLDS  # noqa: E402
 from quatro.system import disk_cache  # noqa: E402
 
 SIZE = (720, 1280)  # Of the screen
-VARIANTS = {"bird": len(RIVERS), "plane": 1, "giant": 1, "pizza": 1, "paint": 1}
+VARIANTS = {"bird": len(RIVERS)}
+VARIANTS.update(dict.fromkeys(("plane", "giant", "pizza", "paint", "panda"), 1))
 
 
 def main() -> None:

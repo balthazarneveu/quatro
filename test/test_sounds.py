@@ -4,6 +4,7 @@ import numpy as np
 import pygame
 import pytest
 
+from quatro.games.worlds import WORLDS
 from quatro.sound.assets.sound_assets import EFFECTS, MUSICS, PATH, SOUNDS
 
 RATE = 44100
@@ -60,3 +61,11 @@ def test_music(name):
     assert jump < 1.5 * np.quantile(np.abs(np.diff(signal, axis=0)), 0.999)
     size = RATE // 20
     assert min(decibels(signal[:size]), decibels(signal[-size:])) > expected - 20
+
+
+@pytest.mark.parametrize("name", WORLDS)
+def test_sounds_of_the_worlds(name):
+    """A missing one would close the world as soon as it opens"""
+    scene = WORLDS[name].load_class()
+    for sound in (scene.MUSIC, *getattr(scene, "SOUNDS", ())):
+        assert SOUNDS[sound][PATH].exists()
