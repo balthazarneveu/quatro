@@ -38,7 +38,9 @@ Move in front of the camera (Raspberry Pi AI camera or webcam), or use the arrow
   🐼 `panda` (bamboo forest and Japanese town: raise an arm to light the lanterns), 💧 `raindrop` (roll from leaf to leaf
   among the eucalyptus flowers), 🐨 `koala` (wake it up, then run), 🐬 `dolphin` (dive, then leap out of the water),
   🐋 `whale` (crouch to fill it, raise the arms to throw water), 🐓 `rooster` (flap to climb on the barn, then hands up,
-  down, up... to raise the sun).
+  down, up... to raise the sun), 🐟 `shoal` (copy the poses drawn by a swarm of fishes), 🦊 `fox` (up the river, in the
+  rain), 🐞 `snails` (a very serious race), 🍄 `mushroom` (bounce up through the wet forest), 🐘 `elephant` (the arm is its
+  trunk), 🐪 `camel` (dunes and oasis), 🦓 `zebra` (hide among the stripes).
 
 Add a world: see `src/quatro/games/world_scene.py`, `src/quatro/games/worlds.py` and `script/preview_scene.py`.
 After a change, `python script/prepare_worlds.py` paints the largest landscapes in advance: they open faster.

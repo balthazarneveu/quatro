@@ -1457,6 +1457,109 @@ def snails() -> Song:
     return song
 
 
+def mushroom() -> Song:
+    """Bouncing between the drops"""
+    song = Song(112, 24, B_FLAT, LYDIAN, swing=0.62, room=2.0)
+    moss = (1, 2, 1, 6, 1, 2, (4, 5), 1)
+    form = ((0, moss), (8, BRIDGE_CHORDS), (16, moss))
+    bounce = song.track(deep_marimba, -5, 0, 0.2)
+    drops = song.track(celesta, -12, 0.4, 0.45)
+    fog = song.track(warm_pad, -13, 0, 0.5)
+    for start, part in form:
+        bounce.bass(start, part, ((0, 1, 0.6), (1.5, 5, 0.4), (2, 8, 0.8)), -1)
+        drops.arpeggio(
+            start, part, (None, 4, None, 3, None, None, 5, 2), 76, length=0.3
+        )
+        fog.chords(start, part, "x", 62)
+    lead = song.track(marimba, 0, -0.1, 0.3)
+    lead.melody(0, THEME, BOUNCY, 1)
+    lead.melody(16, THEME, BOUNCY, 1)
+    wind = song.track(flute, -3, 0.15, 0.4)
+    wind.melody(8, BRIDGE, BOUNCY, 1, legato=0.7)
+    wind.melody(16, SECOND, BOUNCY, 1, 0.85, legato=0.7)
+    song.drum("wood", -16, -0.4, 0.3).hits(0, 24, "x...o.x...x.o...")
+    song.drum("conga", -14, 0.3).hits(0, 24, "..x...x...x..xo.")
+    song.drum("heart", -12, 0, 0.05).hits(8, 16, "x.......x.......")
+    return song
+
+
+def elephant() -> Song:
+    """Large feet, soft heart, red evening"""
+    song = Song(88, 20, D, MIXOLYDIAN, room=1.9)
+    plain = (1, 1, 7, 4, 1, 1, (4, 5), 1)
+    form = ((0, plain), (8, BRIDGE_CHORDS), (16, plain[4:]))
+    steps = song.track(tuba, -4, 0, 0.15)
+    wood = song.track(marimba, -9, -0.4, 0.25)
+    sky = song.track(strings, -12, 0, 0.45)
+    for start, part in form:
+        steps.bass(start, part, ((0, 1, 1.1), (1, 1, 0.5), (2, 5, 1.1), (3, 3, 0.5)))
+        wood.arpeggio(start, part, (0, 2, None, 3, 1, None, 2, None), 60, length=0.4)
+        sky.chords(start, part, "x", 62)
+    lead = song.track(brass, -2, 0.1, 0.3)
+    lead.melody(0, THEME, STRAIGHT, 0, legato=0.8)
+    small = song.track(flute, -3, -0.15, 0.35)
+    small.melody(8, BRIDGE, STRAIGHT, 1)
+    lead.melody(16, THEME[4:], STRAIGHT, 0, legato=0.8)
+    small.melody(16, SECOND[4:], STRAIGHT, 1, 0.8)
+    song.drum("tom", -8, 0, 0.15).hits(0, 20, "x...o...x...o...")
+    song.drum("tumba", -11, -0.3).hits(0, 20, "..x..xx...x..x.o")
+    song.drum("conga", -13, 0.35).hits(4, 16, "x.ox..x.x.ox..xo")
+    song.drum("shaker", -18, 0.25).hits(0, 20, "x-o-x-o-x-o-x-o-")
+    return song
+
+
+DESERT = (0, 1, 4, 5, 7, 8, 11)
+
+
+def camel() -> Song:
+    """A caravan under the stars"""
+    song = Song(92, 24, D, DESERT, room=2.2)
+    sand = (1, 1, 4, 1, 1, 6, 2, 1)
+    dune = (4, 1, 4, 1, 6, 4, 2, 1)
+    form = ((0, sand), (8, dune), (16, sand))
+    bass = song.track(double_bass, -5, 0, 0.1)
+    oud = song.track(pluck, -7, -0.35, 0.2)
+    wind = song.track(warm_pad, -14, 0, 0.5)
+    for start, part in form:
+        bass.bass(start, part, ((0, 1, 0.9), (1.5, 1, 0.4), (2.5, 5, 0.9)))
+        oud.arpeggio(start, part, (0, None, 1, 2, None, 2, 1, None), 60, length=0.5)
+        wind.chords(start, part, "x", 60)
+    lead = song.track(clarinet, -1, 0.1, 0.4)
+    lead.melody(0, THEME, STRAIGHT, 1)
+    strings_lead = song.track(strings, -3, -0.1, 0.4)
+    strings_lead.melody(8, BRIDGE, STRAIGHT, 0)
+    oud_lead = song.track(pluck, -1, 0.2, 0.3)
+    oud_lead.melody(16, THEME, STRAIGHT, 1)
+    lead.melody(16, SECOND, STRAIGHT, 1, 0.75)
+    song.drum("tumba", -9, 0, 0.15).hits(0, 24, "x..o..x.x..o....")
+    song.drum("conga", -14, 0.3).hits(0, 24, "..x..xo...x..xxo")
+    song.drum("bells", -21, -0.35, 0.3).hits(0, 24, "x...x...x...x...")
+    return song
+
+
+def zebra() -> Song:
+    """Black keys, white keys"""
+    song = Song(126, 24, C, swing=0.64, room=1.1)
+    keys = (1, 6, 2, 5, 1, 6, (2, 5), 1)
+    form = ((0, keys), (8, BRIDGE_CHORDS), (16, keys))
+    walk = song.track(double_bass, -4, 0, 0.05)
+    left = song.track(electric_piano, -8, -0.3, 0.15)
+    for start, part in form:
+        walk.bass(start, part, ((0, 1, 0.9), (1, 3, 0.9), (2, 5, 0.9), (3, 6, 0.9)))
+        left.chords(start, part, "..x...x.....x...", 64, length=0.25)
+    right = song.track(electric_piano, 0, 0.15, 0.2)
+    right.melody(0, THEME, SYNCOPATED, 1, legato=0.7)
+    right.melody(8, BRIDGE, BOUNCY, 1, legato=0.7)
+    answer = song.track(clarinet, -3, -0.1, 0.25)
+    answer.melody(16, THEME, SYNCOPATED, 1, legato=0.8)
+    right.melody(16, SECOND, SYNCOPATED, 1, 0.9, legato=0.7)
+    song.drum("hat", -18, 0.3).hits(0, 24, "x...x.o.x...x.o.")
+    song.drum("brush", -13, 0.1).hits(0, 24, "....x.......x...")
+    song.drum("kick", -10, 0, 0.02).hits(0, 24, "x.....o.x.......")
+    song.drum("rim", -17, -0.3).hits(8, 16, "..x...x...x...x.")
+    return song
+
+
 def portal() -> Song:
     """The theme, plainly, in the magic tunnel. Twice faster: the whole theme in 16 s"""
     song = Song(120, 8, F, room=3.2)
@@ -1549,6 +1652,10 @@ PIECES = {
         shoal,
         fox,
         snails,
+        mushroom,
+        elephant,
+        camel,
+        zebra,
         portal,
         finale,
     )
