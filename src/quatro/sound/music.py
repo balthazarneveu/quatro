@@ -16,10 +16,10 @@ class MusicPlayer:
     def play(self, name: str, fade: int = FADE) -> None:
         self.stop(fade)
         if not sound.mute:
-            music = sound._load_sound(name)
-            self.channel = music.play(loops=-1, fade_ms=fade)
+            self.channel = sound.start_music(name, fade)
 
     def stop(self, fade: int = FADE) -> None:
         if self.channel is not None:
+            sound.release_music(self.channel)
             self.channel.fadeout(fade)
             self.channel = None
