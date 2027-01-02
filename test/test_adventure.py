@@ -12,9 +12,11 @@ from quatro.games.adventure import (
     CHOOSE,
     FINALE,
     MENU,
+    PICTURES,
     PLAY,
     Adventure,
     choose_doors,
+    choose_trip,
 )
 from quatro.games.menu import split_rows
 from quatro.games.worlds import WORLDS
@@ -99,7 +101,7 @@ def test_visit_all_the_worlds():
     assert sorted(adventure.visited) == sorted(WORLD_NAMES)
     game.play(MENU, 60, raise_hand(1))
     assert adventure.won and not adventure.finished
-    assert adventure.remaining == list(WORLD_NAMES)  # Ready to start again
+    assert sorted(adventure.remaining) == sorted(WORLD_NAMES)  # Ready to start again
     scenes = TinyWorld.created
     assert len(scenes) == 3 and adventure.score == 3
     assert all(scene.short and scene.body_control is game.body for scene in scenes)
@@ -178,6 +180,18 @@ def test_single_world():
     assert adventure.scene.body_control is game.body
 
 
+def test_every_world_can_be_chosen():
+    """Even the ones which are not in the next trip"""
+    names = [name for name in WORLDS if (PICTURES / f"{name}.png").exists()]
+    game = Game(names, choice=None)
+    adventure = game.adventure
+    for name in names:
+        adventure.touch(adventure.menu.centers[name])
+        game.play(PLAY, 10)
+        assert adventure.world == name
+        game.play(MENU, 10)
+
+
 def test_menu_waits():
     game = Game(choice=None)
     adventure = game.adventure
@@ -205,10 +219,19 @@ def test_a_broken_world_goes_back_to_the_menu(monkeypatch):
     game.play(MENU, 10)
 
 
+def test_trip():
+    """The worlds of the previous trip are not chosen again"""
+    first = choose_trip(list(WORLDS), {})
+    assert len(set(first)) == 8
+    assert 3 <= sum(WORLDS[name].active for name in first) <= 5
+    second = choose_trip(list(WORLDS), dict.fromkeys(first, 1))
+    assert len(set(second)) == 8 and len(set(first) & set(second)) <= 2
+
+
 def test_rows():
     rows = split_rows(list(WORLDS))
     assert sum(len(row) for row in rows) == len(WORLDS)
-    assert [len(row) for row in rows[:4]] == [3, 4, 3, 4]
+    assert [len(row) for row in rows[:3]] == [5, 4, 5]
 
 
 def test_quit_while_loading():

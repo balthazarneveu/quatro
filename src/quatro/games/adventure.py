@@ -11,7 +11,7 @@ import random
 import sys
 import threading
 import traceback
-from typing import Callable, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 import pygame
 
@@ -57,6 +57,7 @@ FLY_DURATION = 2.8  # At least: until the next world is ready
 IRIS_DURATION = 1.1
 GATHER_DURATION = 1.5
 MAX_WORLD_TIME = 120.0  # Long enough for all the worlds: in case of trouble
+TRIP_LENGTH = 8  # Worlds of an adventure: about 10 minutes
 MAX_SINGLE_TIME = 600.0  # A world chosen in the menu lasts longer
 DOOR_SIZE = 270  # Pixels, of the pictures of the worlds
 BADGE_SIZE = 62
@@ -114,6 +115,15 @@ def choose_doors(remaining: Sequence[str]) -> List[str]:
     return [first] + (others or names[1:])[:1]
 
 
+def choose_trip(worlds: Sequence[str], visits: Dict[str, int]) -> List[str]:
+    """Worlds of an adventure, half of them physical: the least visited ones first"""
+    names = sorted(random.sample(worlds, len(worlds)), key=lambda n: visits.get(n, 0))
+    groups = [[n for n in names if WORLDS[n].active == active] for active in (1, 0)]
+    trip = [name for pair in zip(*groups) for name in pair][:TRIP_LENGTH]
+    trip += [name for name in names if name not in trip]
+    return trip[:TRIP_LENGTH]
+
+
 def ease(ratio: float) -> float:
     ratio = min(max(ratio, 0.0), 1.0)
     return ratio * ratio * (3 - 2 * ratio)
@@ -131,6 +141,7 @@ class Adventure(Scene):
         self.size = self.width, self.height = screen.get_size()
         self.zoom = self.height / 1280
         self.worlds = list(worlds)
+        self.visits: Dict[str, int] = {}  # Since the program has started
         pictures = {name: load_picture(name) for name in worlds}
         self.pictures = {
             name: resize(picture, DOOR_SIZE * self.zoom)
@@ -146,7 +157,7 @@ class Adventure(Scene):
         }
         self.menu = Menu(self.size, tiles)
         self.home = HomeButton(self.size)
-        self.num_worlds = len(self.worlds)
+        self.num_worlds = min(len(self.worlds), TRIP_LENGTH)
         self.tunnel = Tunnel(self.size)
         self.iris = Iris(self.size)
         self.companion = Companion(self.size)
@@ -188,7 +199,7 @@ class Adventure(Scene):
     # Menu
 
     def _open_menu(self) -> None:
-        self.remaining = list(self.worlds)
+        self.remaining = choose_trip(self.worlds, self.visits)
         self.visited: List[str] = []
         self.scene = self.finale = None
         self.leaving = False
@@ -317,7 +328,8 @@ class Adventure(Scene):
     def _fly(self, side: int) -> None:
         self.choice = side
         self.world = self.doors[side]
-        self.remaining.remove(self.world)
+        if self.chosen is None:
+            self.remaining.remove(self.world)
         play_sound("portal")
         self.loader = Loader(self._load_world)
         self._enter(FLY)
@@ -379,6 +391,7 @@ class Adventure(Scene):
         if self.phase_time > IRIS_DURATION:
             self.scene = None
             self.visited.append(self.world)
+            self.visits[self.world] = self.visits.get(self.world, 0) + 1
             self._continue()
 
     def _load_finale(self) -> Finale:

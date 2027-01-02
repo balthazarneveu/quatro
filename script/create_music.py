@@ -984,6 +984,106 @@ def express() -> Song:
     return song
 
 
+def tightrope() -> Song:
+    """Circus on tiptoe"""
+    song = Song(96, 24, F, beats=3, room=1.6)
+    form = ((0, THEME_CHORDS), (8, BRIDGE_CHORDS), (16, THEME_CHORDS))
+    low = song.track(tuba, -7, 0, 0.1)
+    steps = song.track(pizzicato, -7, -0.3, 0.25)
+    for start, part in form:
+        low.bass(start, part, ((0, 1, 0.6),))
+        steps.chords(start, part, ".xx", 64, length=0.3)
+    lead = song.track(music_box, -2, 0.15, 0.4)
+    lead.melody(0, THEME, WALTZ, 1)
+    lead.melody(16, THEME, WALTZ, 1)
+    wind = song.track(clarinet, -3, -0.1, 0.3)
+    wind.melody(8, BRIDGE, WALTZ, 0, legato=0.6)
+    wind.melody(16, SECOND, WALTZ, 0, 0.8, legato=0.6)
+    song.drum("brush", -19, 0.2).hits(0, 24, ".xo")
+    song.drum("triangle", -22, -0.5, 0.5).hits(0, 24, "x..|...|...|...")
+    song.drum("timpani", -16, 0.1, 0.3).hits(7, 17, "x..|" + "|".join(["..."] * 7))
+    return song
+
+
+def snow() -> Song:
+    """Crystals in the polar night"""
+    song = Song(100, 24, D, MINOR, room=3.2)
+    cold = (1, 6, 3, 7, 1, 6, 4, 1)
+    bright = (6, 3, 4, 1, 6, 3, 4, 5)
+    form = ((0, cold), (8, bright), (16, cold))
+    ice = song.track(pad, -9, 0, 0.5)
+    drops = song.track(celesta, -9, 0.35, 0.5)
+    bass = song.track(sub_bass, -9, 0, 0.05)
+    for start, part in form:
+        ice.chords(start, part, "x", 62)
+        drops.arpeggio(start, part, (3, None, 2, 4, None, 1, 3, None), 69, length=0.8)
+        bass.bass(start, part, ((0, 1, 1.8), (2.5, 5, 1.2)))
+    lead = song.track(bell, -4, -0.1, 0.5)
+    lead.melody(0, THEME, STRAIGHT, 1, 0.9)
+    lead.melody(16, THEME, STRAIGHT, 1)
+    high = song.track(harp, -4, -0.3, 0.45)
+    high.melody(8, BRIDGE, STRAIGHT, 1)
+    high.melody(16, SECOND, STRAIGHT, 1, 0.8)
+    song.drum("heart", -12, 0, 0.1).hits(0, 24, "x.....o.x.......")
+    song.drum("rim", -19, 0.3, 0.4).hits(4, 20, "....x.......x..o")
+    song.drum("bells", -22, -0.3, 0.3).hits(8, 16, "x...o...x...o...")
+    return song
+
+
+def roofs() -> Song:
+    """Jazz for the cats, at night"""
+    song = Song(112, 24, D, MINOR, swing=0.64, room=1.5)
+    prowl = (1, 1, 4, 1, 6, 4, (2, 5), 1)
+    warm = (4, 1, 6, 3, 4, 1, 2, 5)
+    form = ((0, prowl), (8, warm), (16, prowl))
+    bass = song.track(double_bass, -3, 0, 0.06)
+    keys = song.track(electric_piano, -8, -0.3, 0.25)
+    walk = ((0, 1, 0.8), (1, 3, 0.8), (2, 5, 0.8), (3, 4, 0.7), (3.5, 2, 0.3))
+    for start, part in form:
+        bass.bass(start, part, walk)
+        keys.chords(start, part, "..x....x..o.....", 64, length=0.5)
+    lead = song.track(clarinet, -2, 0.1, 0.35)
+    lead.melody(0, THEME, SYNCOPATED, 1, 0.9, legato=0.8)
+    lead.melody(16, THEME, SYNCOPATED, 1, legato=0.8)
+    tiptoe = song.track(pizzicato, -4, -0.1, 0.3)
+    tiptoe.melody(8, BRIDGE, SYNCOPATED, 1)
+    tiptoe.melody(16, SECOND, SYNCOPATED, 1, 0.8)
+    song.drum("brush", -14, 0.2).hits(0, 24, "x...x.o.x...x.o.")
+    song.drum("rim", -16, -0.25).hits(0, 24, "....x.......x...")
+    song.drum("heart", -13, 0, 0.05).hits(0, 24, "x.........x.....")
+    song.drum("triangle", -23, 0.5, 0.5).hits(0, 24, "x...|....|....|....")
+    return song
+
+
+def savanna() -> Song:
+    """Wide plains, hand drums and marimbas"""
+    song = Song(108, 24, F, room=1.8)
+    plain = (1, 4, 1, 5, 1, 4, (2, 5), 1)
+    form = ((0, plain), (8, BRIDGE_CHORDS), (16, plain))
+    bass = song.track(double_bass, -6, 0, 0.06)
+    wood = song.track(deep_marimba, -6, -0.35, 0.2)
+    light = song.track(marimba, -9, 0.4, 0.25)
+    sun = song.track(strings, -12, 0, 0.45)
+    for start, part in form:
+        bass.bass(start, part, ((0, 1, 1.2), (1.5, 5, 0.4), (2.5, 8, 0.9)))
+        wood.arpeggio(start, part, (0, None, 2, 1, None, 2, 0, None), 53, length=0.5)
+        light.arpeggio(
+            start, part, (None, 3, None, 4, 2, None, 3, None), 69, length=0.3
+        )
+        sun.chords(start, part, "x", 62)
+    lead = song.track(flute, -2, 0.1, 0.4)
+    lead.melody(0, THEME, SYNCOPATED, 1)
+    horns = song.track(brass, -4, -0.1, 0.35)
+    horns.melody(8, BRIDGE, SYNCOPATED, 0)
+    lead.melody(16, THEME, SYNCOPATED, 1)
+    horns.melody(16, SECOND, SYNCOPATED, 0, 0.8)
+    song.drum("conga", -10, 0.35).hits(0, 24, "x..ox.o.x..ox.oo")
+    song.drum("tumba", -9, -0.3).hits(0, 24, "x.....x...x.....|x.....x...x..x..")
+    song.drum("shaker", -18, 0.2).hits(0, 24, "x-o-x-o-x-o-x-o-")
+    song.drum("tom", -13, 0, 0.15).hits(8, 16, "x.......x.......")
+    return song
+
+
 def portal() -> Song:
     """The theme, plainly, in the magic tunnel. Twice faster: the whole theme in 16 s"""
     song = Song(120, 8, F, room=3.2)
@@ -1057,6 +1157,10 @@ PIECES = {
         bird,
         scooter,
         express,
+        tightrope,
+        snow,
+        roofs,
+        savanna,
         portal,
         finale,
     )

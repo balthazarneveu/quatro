@@ -39,6 +39,12 @@ WORLDS = {
     "express": World("express", "ExpressScene", (255, 90, 80), True),
     "statue": World("statue", "StatueScene", (255, 220, 60), True),
     "guitar": World("guitar", "GuitarScene", (210, 100, 255), True),
+    "tightrope": World("tightrope", "TightropeScene", (255, 80, 80), False),
+    "orchestra": World("orchestra", "OrchestraScene", (255, 200, 120), True),
+    "dance": World("dance", "DanceScene", (255, 80, 200), True),
+    "snow": World("snow", "SnowScene", (140, 210, 255), True),
+    "roofs": World("roofs", "RoofsScene", (255, 150, 90), True),
+    "savanna": World("savanna", "SavannaScene", (255, 180, 60), True),
 }
 
 

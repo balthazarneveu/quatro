@@ -12,12 +12,13 @@ from quatro.games.worlds import WORLDS
 from quatro.graphics.tunnel import LIGHT, create_star, rainbow
 
 ADVENTURE = "adventure"
-TILE_SIZE = 152  # Pixels
-ROW_HEIGHT = 181
-FIRST_ROW = 462
+TILE_SIZE = 126  # Pixels
+ROW_HEIGHT = 166
+FIRST_ROW = 468
+COLUMN_WIDTH = 0.195  # Relative to the width of the screen
 PORTAL_Y, PORTAL_RADIUS = 200, 150
 PORTAL_COLORS = 7
-SMALL_ROW, LARGE_ROW = 3, 4
+LARGE_ROW, SMALL_ROW = 5, 4
 APPEAR_DURATION = 0.35  # seconds
 APPEAR_DELAY = 0.035  # Between two tiles
 HOME_RADIUS = 38
@@ -25,10 +26,10 @@ HOME_MARGIN = 54
 
 
 def split_rows(names: Sequence[str]) -> List[Sequence[str]]:
-    """Honeycomb: rows of 3 and 4 worlds, one after the other"""
+    """Honeycomb: rows of 5 and 4 worlds, one after the other"""
     rows, start = [], 0
     while start < len(names):
-        size = LARGE_ROW if len(rows) % 2 else SMALL_ROW
+        size = SMALL_ROW if len(rows) % 2 else LARGE_ROW
         rows.append(names[start : start + size])
         start += size
     return rows
@@ -47,7 +48,7 @@ class Menu:
         self.centers: Dict[str, pygame.Vector2] = {}
         for row, names in enumerate(split_rows(list(pictures))):
             for column, name in enumerate(names):
-                x = 0.5 + (column - (len(names) - 1) / 2) * 0.243
+                x = 0.5 + (column - (len(names) - 1) / 2) * COLUMN_WIDTH
                 y = (FIRST_ROW + row * ROW_HEIGHT) * self.zoom
                 self.centers[name] = pygame.Vector2(x * self.width, y)
         self.portal = pygame.Vector2(self.width / 2, PORTAL_Y * self.zoom)
