@@ -23,6 +23,9 @@ def test_leaves_early(scene_class, keys, limit):
     toggle_audio(False)
     scene = scene_class(pygame.display.set_mode((180, 320)), short=True)
     keys = defaultdict(bool, keys)
+    if hasattr(scene, "choice"):  # It waits for somebody to choose a character
+        scene.choice.choose(0)
+        scene.choice._loader.join()  # The simulation is faster than the loading
     duration = 0.0
     while not scene.finished:
         scene.update(DT, keys)
