@@ -26,7 +26,7 @@ Move in front of the camera (Raspberry Pi AI camera or webcam), or use the arrow
 - The other worlds of the adventure can also be played alone, a bit longer:
   🦄 `unicorn` (move, raise the arms to leap), 🦋 `butterfly` (flap the arms), 🐧 `penguin` (move, crouch to go faster),
   🐢 `turtle` (swim with the arms), 🐸 `frog` (crouch, then jump), ✨ `fireflies` (light up the forest with the hands),
-  🚀 `rocket` (space shuttle: raise the arms to go faster), ✈️ `plane` (straight arms, tilt them to turn),
+  🚀 `rocket` (space shuttle: raise the arms to go faster), ✈️ `plane` (straight arms, tilt them to turn, bend down to dive),
   🪽 `bird` (same thing, and flap to go up), 🛴 `scooter` (freestyle: raise the arms or open them in the air, grind the rails, ride the walls), 🚄 `express` (train race: change
   lanes, jump), 🗿 `statue` (run on the spot, and freeze in a cool pose when the music stops), 🎸 `guitar` (raise the left or the right arm
   in rhythm), 🎪 `tightrope` (keep the balance), 🎻 `orchestra` (conduct it with both hands), 🕺 `dance` (copy the moves),
@@ -34,7 +34,11 @@ Move in front of the camera (Raspberry Pi AI camera or webcam), or use the arrow
   with open arms: the rain and the animals come back),
   🏄 `surf` (lean on the giant wave), 🦕 `dino` (run on the spot through the jungle), 🌲 `giant` (a gentle giant moves like you
   and helps a tiny town), 🍕 `pizza` (one or two cooks), 🌦️ `weather` (each gesture changes the sky), 🎨 `paint` (one or two
-  painters: what is painted comes alive).
+  painters: what is painted comes alive),
+  🐼 `panda` (bamboo forest and Japanese town: raise an arm to light the lanterns), 💧 `raindrop` (roll from leaf to leaf
+  among the eucalyptus flowers), 🐨 `koala` (wake it up, then run), 🐬 `dolphin` (dive, then leap out of the water),
+  🐋 `whale` (crouch to fill it, raise the arms to throw water), 🐓 `rooster` (flap to climb on the barn, then hands up,
+  down, up... to raise the sun).
 
 Add a world: see `src/quatro/games/world_scene.py`, `src/quatro/games/worlds.py` and `script/preview_scene.py`.
 After a change, `python script/prepare_worlds.py` paints the largest landscapes in advance: they open faster.
