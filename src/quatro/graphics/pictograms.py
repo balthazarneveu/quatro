@@ -30,6 +30,7 @@ TOUCH = "touch"  # Move the hands over the things
 # To choose: one arm on the left of the picture, one on the right, or both
 RAISE_LEFT, RAISE_RIGHT, RAISE_BOTH = "raise_left", "raise_right", "raise_both"
 STEP_BACK = "step_back"  # Too close to the camera
+WINDMILL = "windmill"  # Large circles with straight arms
 
 SIZE = 300  # Of the drawings, in pixels
 SMOOTHING = 2
@@ -394,6 +395,19 @@ def _draw_left_right(drawing: _Drawing, phase: float) -> None:
         drawing.circle(*_hand_position(arms, side, 150, 138), size, color)
 
 
+def _draw_windmill(drawing: _Drawing, phase: float) -> None:
+    angle = 360 * (2 * phase % 1.0)
+    arms = _arms(angle, angle)
+    drawing.figure(150, 132, arms)
+    for side, sign in enumerate((-1, 1)):
+        hand = pygame.Vector2(_hand_position(arms, side, 150, 132))
+        shoulder = pygame.Vector2(150 + sign * 25, 137)
+        for step in range(1, 6):  # Trace of the hand
+            point = shoulder + (hand - shoulder).rotate(sign * 17 * step)
+            drawing.circle(*point, 11 - 1.6 * step, ACCENT)
+        drawing.circle(*hand, 19, HANDS)
+
+
 def _draw_raise(drawing: _Drawing, phase: float, sides) -> None:
     up = 145 * _ease(1.1 - 1.3 * math.cos(2 * math.pi * phase))
     arms = _arms(*[18 + up * (side in sides) for side in (0, 1)])
@@ -419,6 +433,7 @@ def _draw_step_back(drawing: _Drawing, phase: float) -> None:
 
 
 _DRAWINGS = {
+    WINDMILL: _draw_windmill,
     RAISE_LEFT: partial(_draw_raise, sides=(0,)),
     RAISE_RIGHT: partial(_draw_raise, sides=(1,)),
     RAISE_BOTH: partial(_draw_raise, sides=(0, 1)),
