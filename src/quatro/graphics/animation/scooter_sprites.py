@@ -2,17 +2,11 @@
 
 import math
 import random
+from typing import NamedTuple
 
 import pygame
 
-from quatro.graphics.animation.race_sprites import (
-    ANIMALS,
-    OUTLINE,
-    WHITE,
-    draw_head,
-    draw_tail,
-    stroke,
-)
+from quatro.graphics.animation.race_sprites import OUTLINE, WHITE, dome, stroke
 from quatro.graphics.animation.unicorn_sprites import (
     create_soft_canvas,
     mix,
@@ -34,12 +28,11 @@ PINKS = ((210, 120, 156), (240, 156, 184), (255, 200, 214))  # Cherry tree
 class Outfit:
     """Street clothes of a friend"""
 
-    def __init__(self, trousers, patches, shoe, emblem, sticker, mohawk=None):
+    def __init__(self, trousers, patches, shoe, emblem, sticker):
         self.trousers, self.patches = trousers, patches
         self.shoe = shoe
         self.emblem = emblem  # (shape, color) on the back of the t-shirt
         self.sticker = sticker  # (shape, color) on the helmet
-        self.mohawk = mohawk
 
 
 STAR, BOLT, HEART, CROWN, SPLASH = "star", "bolt", "heart", "crown", "splash"
@@ -50,11 +43,35 @@ PINK, LIME, SKY_BLUE, SUN = (
     (255, 214, 60),
 )
 SPRAYS = (PINK, LIME, SKY_BLUE, SUN)
+BLACK = (46, 44, 58)
 OUTFITS = (
-    Outfit((74, 88, 176), (PINK, SUN), RED, (BOLT, PINK), (STAR, SUN), PINK),
-    Outfit((104, 78, 150), (SUN, SKY_BLUE), PINK, (HEART, SUN), (HEART, CREAM)),
-    Outfit((146, 118, 90), (LIME, RED), SUN, (STAR, SUN), (BOLT, RED), SKY_BLUE),
-    Outfit((72, 68, 104), (RED, LIME), SKY_BLUE, (CROWN, SUN), (STAR, LIME), LIME),
+    Outfit((58, 62, 84), (PINK, SUN), RED, (BOLT, PINK), (STAR, SUN)),
+    Outfit((86, 80, 74), (LIME, SKY_BLUE), LIME, (CROWN, SUN), (BOLT, LIME)),
+    Outfit((70, 92, 138), (SUN, RED), SUN, (STAR, SUN), (BOLT, RED)),
+    Outfit((52, 50, 62), (SKY_BLUE, LIME), SKY_BLUE, (BOLT, LIME), (STAR, LIME)),
+)
+LONG, DREADLOCKS, AFRO, SPIKY = "long", "dreadlocks", "afro", "spiky"
+
+
+class Person(NamedTuple):
+    """Teenager of the skatepark"""
+
+    skin: tuple
+    hair: tuple
+    style: str
+    helmet: tuple  # And color of the scooter
+    shirt: tuple
+    shades: bool  # Sunglasses
+
+
+NINA, MALIK, SACHA, KENJI = range(4)
+PEOPLE = (
+    Person((244, 196, 160), (255, 92, 168), LONG, (38, 190, 196), BLACK, False),
+    Person(
+        (140, 92, 66), (64, 42, 40), DREADLOCKS, (255, 126, 50), (240, 238, 230), True
+    ),
+    Person((176, 120, 84), (74, 46, 40), AFRO, (250, 196, 50), (224, 72, 84), False),
+    Person((250, 214, 176), (70, 210, 250), SPIKY, (126, 92, 240), (72, 76, 104), True),
 )
 RIDE, HOP, NO_HANDS, SUPERMAN, FIST, GRIND, FRONT = range(7)  # Poses
 
@@ -143,15 +160,14 @@ def _draw_leg(canvas, outfit: Outfit, hip, knee, foot, side: int, wave: float) -
     canvas.line(knee, tuple(ankle), cloth, 30)
     fold = mix(cloth, OUTLINE, 0.35)
     canvas.line((ankle.x - 9, ankle.y - 12), (ankle.x + 6, ankle.y - 7), fold, 3)
-    patch = outfit.patches[side > 0]
     x, y = pygame.Vector2(knee).lerp(pygame.Vector2(hip), 0.1)
-    square = [(-8, -7), (7, -9), (9, 7), (-7, 8)]
-    canvas.polygon([(x + a, y + b) for a, b in square], patch, False)
+    canvas.ellipse(x, y, 24, 26, BLACK, outlined=False)  # Knee pads
+    canvas.ellipse(x, y, 15, 17, outfit.patches[side > 0], outlined=False)
 
 
 def _draw_shirt(canvas, kind: int, y: float, wave: float, front=False, cape=0.0):
     """Large t-shirt. wave: of the wind. cape: how much it flies"""
-    color, outfit = ANIMALS[kind].shirt, OUTFITS[kind]
+    color, outfit = PEOPLE[kind].shirt, OUTFITS[kind]
     hem = y + 42
     points = [(-34, y - 34), (34, y - 34), (43, y - 10)]
     for step in range(7):
@@ -180,46 +196,131 @@ def _draw_shirt(canvas, kind: int, y: float, wave: float, front=False, cape=0.0)
 
 def _draw_arm(canvas, kind: int, points) -> None:
     """From the shoulder to the hand, with a wristband"""
-    animal = ANIMALS[kind]
-    stroke(canvas, points, animal.fur, 18)
+    person = PEOPLE[kind]
+    stroke(canvas, points, person.skin, 18)
     elbow, hand = pygame.Vector2(points[-2]), pygame.Vector2(points[-1])
     band = [tuple(elbow.lerp(hand, ratio)) for ratio in (0.5, 0.72)]
     canvas.line(*band, OUTLINE, 24)
     band = [tuple(elbow.lerp(hand, ratio)) for ratio in (0.56, 0.66)]
     canvas.line(*band, OUTFITS[kind].patches[0], 24)
     sleeve = pygame.Vector2(points[0]).lerp(points[1], 0.66)
-    stroke(canvas, [points[0], tuple(sleeve)], animal.shirt, 30)
+    stroke(canvas, [points[0], tuple(sleeve)], person.shirt, 30)
 
 
-def draw_punk_head(canvas, kind: int, x, y, scale=1.0, front=False) -> None:
-    """The helmet has a mohawk and stickers"""
-    outfit = OUTFITS[kind]
-    if outfit.mohawk:
-        for angle in (-44, 44, -22, 22, 0):
-            length = (104 if angle == 0 else 100 - 0.3 * abs(angle)) * scale
-            base = [pygame.Vector2(dx * scale, -40 * scale) for dx in (-11, 11)]
-            tip = pygame.Vector2(0, -length).rotate(0.62 * angle)
-            spike = [(x + p.x + 0.35 * angle * scale, y + p.y) for p in base]
-            spike.insert(1, (x + tip.x, y + tip.y))
-            color = mix(outfit.mohawk, WHITE, 0.25 if angle == 0 else 0.0)
-            canvas.polygon(spike, color)
-    draw_head(canvas, kind, x, y, scale, front)
-    top = -38 if front else -22
+HEAD_SIZE = 0.8
+
+
+def _draw_hair(canvas, person: Person, x, y, scale: float, front: bool, wave: float):
+    """What goes out of the helmet, behind the head. wave: of the wind, -1 to 1"""
+    hair = person.hair
+
+    def place(a, b) -> tuple:
+        return x + a * scale, y + b * scale
+
+    if person.style == AFRO:
+        for step in range(13):
+            angle = math.radians(-24 + step * 19)
+            puff = 58 * math.cos(angle), -6 + 46 * math.sin(angle)
+            canvas.ellipse(*place(*puff), 40 * scale, 40 * scale, hair)
+        canvas.ellipse(*place(0, 4), 108 * scale, 84 * scale, hair, outlined=False)
+    elif person.style == DREADLOCKS:
+        for index in range(7):
+            a = -48 + 16 * index
+            if front and abs(a) < 30:
+                continue
+            end = place(1.25 * a + 9 * wave, 74 - 0.16 * abs(a))
+            points = [place(a, 0), place(1.12 * a + 3 * wave, 40), end]
+            stroke(canvas, smooth_curve(points, 4), hair, 13 * scale)
+            canvas.ellipse(*points[1], 14 * scale, 8 * scale, SUN, outlined=False)
+    elif person.style == LONG:  # Down to the shoulders, with a few locks
+        shade = mix(hair, OUTLINE, 0.22)
+        ends = [(54, 66), (40, 80), (26, 70), (12, 82), (0, 72)]
+        ends += [(-a, b) for a, b in reversed(ends[:-1])]
+        sides = [(a + 5 * wave, b) for a, b in ends]
+        outline = [place(-52, -4), place(52, -4), *[place(*end) for end in sides]]
+        canvas.polygon(outline, hair)
+        for a in (-38, -19, 0, 19, 38):
+            lock = place(a, 10), place(1.05 * a + 4 * wave, 62 - 0.1 * abs(a))
+            canvas.line(*lock, shade, 4 * scale)
+    else:
+        for a, tilt in ((-50, -16), (-30, -8), (-10, -2), (12, 4), (32, 10), (52, 18)):
+            if front and abs(a) < 45:
+                continue
+            tip = place(a + tilt, 56 - 0.2 * abs(a) + 4 * wave)
+            canvas.polygon([place(a - 15, 12), place(a + 15, 12), tip], hair)
+
+
+def draw_rider_head(canvas, kind: int, x, y, scale=1.0, front=False, wave=0.0) -> None:
+    """Skate helmet with stickers. About 100 pixels wide"""
+    person, outfit = PEOPLE[kind], OUTFITS[kind]
+
+    def place(a, b) -> tuple:
+        return x + a * scale, y + b * scale
+
+    def oval(a, b, width, height, color, angle=0.0, outlined=False) -> None:
+        size = width * scale, height * scale
+        canvas.ellipse(*place(a, b), *size, color, angle, outlined)
+
+    under = front or person.style in (AFRO, LONG)  # The helmet hides a part of the hair
+    if front:
+        _draw_hair(canvas, person, x, y, scale, front, wave)
+    canvas.box(
+        *place(0, 44), 30 * scale, 34 * scale, mix(person.skin, OUTLINE, 0.15), 6
+    )
+    for side in (-1, 1):
+        oval(side * 43, 8, 18, 24, person.skin, 0, True)
+    if front:
+        jaw = [(-42, -12), (42, -12), (40, 18), (22, 42), (0, 50), (-22, 42), (-40, 18)]
+        canvas.polygon(
+            smooth_curve([place(*p) for p in jaw], 4, closed=True), person.skin
+        )
+        shade = mix(person.skin, (150, 60, 50), 0.35)
+        canvas.line(place(-3, 18), place(5, 20), shade, 4 * scale)
+        if person.shades:
+            canvas.line(place(-42, -1), place(42, -1), OUTLINE, 6 * scale)
+            for side in (-1, 1):
+                lens = [(4, -6), (36, -8), (33, 11), (20, 16), (7, 10)]
+                canvas.polygon([place(side * a, b) for a, b in lens], BLACK, False)
+                shine = place(side * 20 - 9, -2), place(side * 20 - 1, 8)
+                canvas.line(*shine, outfit.patches[0], 5 * scale)
+        else:
+            for side in (-1, 1):
+                oval(side * 19, 3, 17, 14, WHITE)
+                oval(side * 19 + 2, 3, 10, 13, OUTLINE)
+                brow = place(side * 9, -9), place(side * 30, -14)
+                canvas.line(*brow, mix(person.hair, OUTLINE, 0.5), 6 * scale)
+        smile = [place(-13, 30), place(0, 34), place(13, 31), place(19, 25)]
+        for start, end in zip(smile, smile[1:]):  # Confident
+            canvas.line(start, end, OUTLINE, 4.5 * scale)
+    else:
+        oval(0, 6, 88, 76, person.skin, 0, True)
+        oval(0, 10, 84, 62, person.hair)
+        if under:
+            _draw_hair(canvas, person, x, y, scale, front, wave)
+    top, height = (-8, 54) if front else (14, 72)
+    points = dome(*place(0, top), 112 * scale, height * scale)
+    canvas.polygon(points, person.helmet)
+    rim = mix(person.helmet, OUTLINE, 0.45)
+    canvas.box(*place(0, top - 2), 110 * scale, 9 * scale, rim, 4 * scale, False)
+    for side in (-1, 0, 1):  # Air vents
+        oval(side * 22, top - 0.74 * height, 10, 17, rim, side * 16)
+    oval(-37, top - 0.52 * height, 10, 24, mix(person.helmet, WHITE, 0.6), 24)
     shape, color = outfit.sticker
-    for side, name, tint in ((1, shape, color), (-1, SPLASH, outfit.patches[1])):
-        place = x + side * 31 * scale, y + top * scale
-        draw_shape(canvas, name, *place, 12.5 * scale, OUTLINE, side * 20)
-        draw_shape(canvas, name, *place, 9.5 * scale, tint, side * 20)
+    spot = place(28, top - 0.36 * height)
+    draw_shape(canvas, shape, *spot, 15 * scale, OUTLINE, 18)
+    draw_shape(canvas, shape, *spot, 11.5 * scale, color, 18)
+    if not under:
+        _draw_hair(canvas, person, x, y, scale, front, wave)
 
 
-def create_punk_head(kind: int, size: int = 130) -> pygame.Surface:
+def create_rider_head(kind: int, size: int = 130) -> pygame.Surface:
     """Seen from the front, in a round frame"""
     canvas = create_soft_canvas(size, size, border=3, outline=OUTLINE)
     scale = size / 170
-    color = mix(ANIMALS[kind].helmet, WHITE, 0.62)
+    color = mix(PEOPLE[kind].helmet, WHITE, 0.62)
     canvas.ellipse(0, 18 * scale, 126 * scale, 126 * scale, WHITE)
     canvas.ellipse(0, 18 * scale, 112 * scale, 112 * scale, color, outlined=False)
-    draw_punk_head(canvas, kind, 0, 28 * scale, 0.82 * scale, True)
+    draw_rider_head(canvas, kind, 0, 26 * scale, 0.86 * scale, True)
     return canvas.get()
 
 
@@ -239,19 +340,19 @@ def create_rider(
         phase: 0 to 1, of the leg pushing the ground, or of the wind in the clothes
         spin: 0 to 1, in the air: the scooter turns around its handlebars
     """
-    animal, outfit = ANIMALS[kind], OUTFITS[kind]
+    person, outfit = PEOPLE[kind], OUTFITS[kind]
     canvas = create_soft_canvas(
-        *RIDER_SIZE, animal.helmet, outline=OUTLINE, offset=(0, 10)
+        *RIDER_SIZE, person.helmet, outline=OUTLINE, offset=(0, 10)
     )
     wave = math.sin(2 * math.pi * phase)
     bob = 3 * wave if pose == RIDE else 0
     front = pose == FRONT
     if pose == GRIND:
-        _draw_scooter(canvas, animal.helmet, math.pi / 2, shift=-37, bars=16)
+        _draw_scooter(canvas, person.helmet, math.pi / 2, shift=-37, bars=16)
         bob = 14
     elif not front:
         lift = 14 if pose == SUPERMAN else 0
-        _draw_scooter(canvas, animal.helmet, 2 * math.pi * spin, lift)
+        _draw_scooter(canvas, person.helmet, 2 * math.pi * spin, lift)
     # Arms
     for side in (-1, 1):
         points = [(32, -14 + bob), (62, 10 + bob), (56, -6)]
@@ -287,13 +388,11 @@ def create_rider(
     canvas.box(0, 46 + bob, 74, 36, outfit.trousers, 14)
     _draw_shirt(canvas, kind, 10 + bob, phase, front, pose == SUPERMAN)
     if front:
-        _draw_scooter(canvas, animal.helmet, math.pi, shift=0)
+        _draw_scooter(canvas, person.helmet, math.pi, shift=0)
         for side in (-1, 1):
             arm = [(side * 32, -14), (side * 66, 14), (side * 54, -6)]
             _draw_arm(canvas, kind, arm)
-    else:
-        draw_tail(canvas, kind, 4, 56 + bob, wave)
-    draw_punk_head(canvas, kind, 0, -68 + 1.4 * bob, front=front)
+    draw_rider_head(canvas, kind, 0, -62 + 1.4 * bob, HEAD_SIZE, front, wave)
     return canvas.get()
 
 
@@ -304,7 +403,7 @@ def create_spinning_rider(kind: int, turn: float) -> pygame.Surface:
     width, height = image.get_size()
     thin = max(abs(side), 0.4)
     small = pygame.transform.smoothscale(image, (round(width * thin), height))
-    image.fill((*ANIMALS[kind].helmet, 0))
+    image.fill((*PEOPLE[kind].helmet, 0))
     image.blit(small, small.get_rect(midtop=(width / 2, 0)))
     return image
 
@@ -321,7 +420,7 @@ def create_podium_friend(kind: int, up: bool) -> pygame.Surface:
         _draw_arm(canvas, kind, points)
     canvas.box(0, 70, 74, 34, OUTFITS[kind].trousers, 12)
     _draw_shirt(canvas, kind, 36, 0.3 * up, True)
-    draw_punk_head(canvas, kind, 0, -48, 1.0, True)
+    draw_rider_head(canvas, kind, 0, -36, HEAD_SIZE, True)
     return canvas.get()
 
 

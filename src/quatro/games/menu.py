@@ -1,6 +1,7 @@
 """First screen of the adventure, for the touch screen: the full trip, or a single world.
 
-Only pictures: the players can't read yet.
+Only pictures: the players can't read yet. The games for two people (fruits, painting...)
+have their own section, at the bottom.
 """
 
 import math
@@ -9,6 +10,7 @@ from typing import Dict, List, Optional, Sequence
 import pygame
 
 from quatro.games.worlds import WORLDS
+from quatro.graphics.animation.train_sprites import draw_figure
 from quatro.graphics.tunnel import LIGHT, create_star, rainbow
 
 ADVENTURE = "adventure"
@@ -16,8 +18,11 @@ TILE_SIZE = 94  # Pixels
 ROW_HEIGHT = 166
 FIRST_ROW = 468
 HONEYCOMB = 23  # Largest number of worlds. With more of them: a simple grid
-GRID_ROW_HEIGHT, GRID_FIRST_ROW = 134, 396
-LAST_ROW = 1206  # At most
+GRID_ROW_HEIGHT, GRID_FIRST_ROW = 134, 386
+LAST_ROW = 1056  # At most
+DUO_Y, DUO_HEIGHT = 1192, 138  # Section of the games for two people
+DUO_PANEL, DUO_BORDER = (255, 190, 90), (255, 246, 214)
+DUO_COLORS = ((92, 76, 190), (226, 74, 130))
 COLUMN_WIDTH, GRID_COLUMN_WIDTH = 0.195, 0.161  # Relative to the width of the screen
 PORTAL_Y, PORTAL_RADIUS = 172, 130
 PORTAL_COLORS = 7
@@ -51,21 +56,58 @@ class Menu:
         self.pictures = pictures
         self.time = 0.0
         self.centers: Dict[str, pygame.Vector2] = {}
+        self.duos = [name for name in pictures if WORLDS[name].duo]
+        solos = [name for name in pictures if name not in self.duos]
+        if not solos:  # A single section
+            solos, self.duos = self.duos, []
         first, height, step = FIRST_ROW, ROW_HEIGHT, COLUMN_WIDTH
-        if len(pictures) > HONEYCOMB:
-            rows = len(split_rows(list(pictures)))
+        rows = split_rows(solos)
+        if len(solos) > HONEYCOMB:
             first, step = GRID_FIRST_ROW, GRID_COLUMN_WIDTH
-            height = min(GRID_ROW_HEIGHT, (LAST_ROW - GRID_FIRST_ROW) / (rows - 1))
-        for row, names in enumerate(split_rows(list(pictures))):
+            height = min(GRID_ROW_HEIGHT, (LAST_ROW - GRID_FIRST_ROW) / (len(rows) - 1))
+        for row, names in enumerate(rows):
             for column, name in enumerate(names):
                 x = 0.5 + (column - (len(names) - 1) / 2) * step
                 y = (first + row * height) * self.zoom
                 self.centers[name] = pygame.Vector2(x * self.width, y)
+        for column, name in enumerate(self.duos):  # On the right of the two friends
+            x = 0.5 + (column + 1 - len(self.duos) / 2) * 0.96 * GRID_COLUMN_WIDTH
+            self.centers[name] = pygame.Vector2(x * self.width, DUO_Y * self.zoom)
+        self.duo_panel = self._create_duo_panel() if self.duos else None
         self.portal = pygame.Vector2(self.width / 2, PORTAL_Y * self.zoom)
         # The sky is darker behind the pictures
         self.shade = pygame.Surface(size)
         self.shade.fill((24, 14, 66))
         self.shade.set_alpha(90)
+
+    def _create_duo_panel(self) -> pygame.Surface:
+        """Two friends painting together, then the place of their games"""
+        scale = 2 * self.zoom  # Reduced at the end
+        width = (len(self.duos) + 1) * GRID_COLUMN_WIDTH * self.width / self.zoom
+        size = round(width * scale), round(DUO_HEIGHT * scale)
+        image = pygame.Surface(size, pygame.SRCALPHA)
+        rect = image.get_rect()
+        pygame.draw.rect(image, DUO_BORDER, rect, border_radius=round(50 * scale))
+        rect = rect.inflate(-10 * scale, -10 * scale)
+        pygame.draw.rect(image, DUO_PANEL, rect, border_radius=round(45 * scale))
+
+        def place(x, y) -> pygame.Vector2:
+            return pygame.Vector2(x, y) * scale
+
+        for spot, radius, color in (
+            ((24, 42), 9, (90, 200, 220)),
+            ((60, 24), 12, (110, 210, 120)),
+            ((97, 40), 9, (255, 110, 120)),
+            ((72, 40), 5, (255, 246, 214)),
+        ):
+            pygame.draw.circle(image, color, place(*spot), radius * scale)
+        down, up = pygame.Vector2(0, 1), pygame.Vector2(0, -1)
+        for x, side, color in ((38, 1, DUO_COLORS[0]), (82, -1, DUO_COLORS[1])):
+            raised = [up.rotate(28 * side)] * 2
+            other = [down.rotate(24 * side)] * 2
+            arms = [other, raised] if side > 0 else [raised, other]
+            draw_figure(image, place(x, 74), 0.3 * scale, arms, color)
+        return pygame.transform.smoothscale_by(image, 0.5).convert_alpha()
 
     def restart(self) -> None:
         """The pictures appear again"""
@@ -87,6 +129,9 @@ class Menu:
     def draw(self, screen: pygame.Surface) -> None:
         screen.blit(self.shade, (0, 0))
         self._draw_portal(screen)
+        if self.duo_panel is not None:
+            center = self.width / 2, DUO_Y * self.zoom
+            screen.blit(self.duo_panel, self.duo_panel.get_rect(center=center))
         for index, (name, center) in enumerate(self.centers.items()):
             ratio = (self.time - APPEAR_DELAY * index) / APPEAR_DURATION
             if ratio > 0:

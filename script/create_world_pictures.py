@@ -63,6 +63,8 @@ VIEWS = {
     "camel": (20.0, 0.41, 0.93, 0.8),
     "zebra": (21.5, 0.44, 0.92, 0.78),
     "sphinx": (31.3, 0.5, 0.83, 0.9),
+    "raft": (5.0, 0.52, 0.86, 0.95),
+    "morning": (22.0, 0.5, 0.56, 1.0),
 }
 DEFAULT_VIEW = (9.0, 0.5, 1.0, 0.9)
 
@@ -73,6 +75,11 @@ def take_picture(name: str) -> pygame.Surface:
     screen = pygame.display.set_mode((720, 1280))
     body = FakeBody()
     scene = WORLDS[name].load_class()(screen, body, short=True)
+    if hasattr(scene, "choice"):  # The first character, without waiting
+        scene.choice.choose(0)
+        scene.choice._loader.join()
+        while not scene.choice.done:
+            scene.update(DT)
     for _ in range(round(time / DT)):
         scene.autopilot(body)
         body.step(DT)

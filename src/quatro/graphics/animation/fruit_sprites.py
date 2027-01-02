@@ -277,7 +277,51 @@ def create_wall(width: int, height: int) -> pygame.Surface:
             alpha = int(min(max(distance - 0.55, 0) * 150, 130))
             shadow.set_at((x, y), (40, 16, 30, alpha))
     wall.blit(pygame.transform.smoothscale(shadow, (width, height)), (0, 0))
+    # Warm light of a lantern on the middle of the wall
+    light = pygame.Surface((18, 32))
+    for x in range(18):
+        for y in range(32):
+            glow = max(0.0, 1 - math.hypot((x - 8.5) / 9, (y - 12) / 15)) ** 1.5
+            light.set_at((x, y), (int(84 * glow), int(56 * glow), int(18 * glow)))
+    light = pygame.transform.smoothscale(light, (width, height))
+    wall.blit(light, (0, 0), special_flags=pygame.BLEND_RGB_ADD)
+    _bamboo_frame(wall, rng)
     return wall.convert()
+
+
+def _bamboo_frame(wall: pygame.Surface, rng: random.Random) -> None:
+    """Bamboo canes along both sides, with a few leaves"""
+    width, height = wall.get_size()
+    outline, green = (52, 34, 44), (104, 146, 78)
+    light, dark = (146, 182, 102), (74, 112, 64)
+    for side in (0, 1):
+        for index, thickness in enumerate((30, 20)):
+            x = 12 + index * 30 if side == 0 else width - 12 - index * 30
+            cane = pygame.Rect(0, -10, thickness, height + 20)
+            cane.centerx = x
+            pygame.draw.rect(wall, outline, cane.inflate(8, 0))
+            pygame.draw.rect(wall, green, cane)
+            pygame.draw.rect(
+                wall, dark, (cane.right - thickness // 3, 0, thickness // 3, height)
+            )
+            pygame.draw.rect(wall, light, (cane.x + 4, 0, 4, height))
+            y = rng.uniform(40, 160)
+            while y < height:  # Knots
+                knot = pygame.Rect(0, 0, thickness + 12, 12)
+                knot.center = (x, y)
+                pygame.draw.rect(wall, outline, knot.inflate(6, 6), border_radius=8)
+                pygame.draw.rect(wall, light, knot, border_radius=6)
+                if index == 1 and rng.random() < 0.6:  # Leaves toward the middle
+                    way = 1 if side == 0 else -1
+                    for angle in (20, -25):
+                        tip = pygame.Vector2(way * 74, 0).rotate(way * angle)
+                        across = tip.rotate(90) * 0.15
+                        start = pygame.Vector2(x + way * thickness / 2, y)
+                        leaf = [start, start + tip / 2 + across, start + tip]
+                        leaf.append(start + tip / 2 - across)
+                        pygame.draw.polygon(wall, (88, 136, 74), leaf)
+                        pygame.draw.polygon(wall, outline, leaf, 4)
+                y += rng.uniform(170, 250)
 
 
 GLASS_SIZE = (150, 216)

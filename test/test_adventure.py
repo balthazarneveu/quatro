@@ -18,7 +18,7 @@ from quatro.games.adventure import (
     choose_doors,
     choose_trip,
 )
-from quatro.games.menu import split_rows
+from quatro.games.menu import DUO_Y, TILE_SIZE, Menu, split_rows
 from quatro.games.worlds import WORLDS
 from quatro.sound.sound import toggle_audio
 
@@ -248,6 +248,26 @@ def test_rows():
     for count, sizes in expected:
         rows = split_rows([str(index) for index in range(count)])
         assert [len(row) for row in rows] == sizes
+
+
+def test_sections():
+    """The games for two people are below all the other ones"""
+    pygame.init()
+    pygame.display.set_mode((720, 1280))
+    pictures = {name: pygame.Surface((TILE_SIZE, TILE_SIZE)) for name in WORLDS}
+    menu = Menu((720, 1280), pictures)
+    assert set(menu.duos) == {"fruit", "fireflies", "snow", "pizza", "paint"}
+    for name, center in menu.centers.items():
+        assert menu.find(center) == name
+        assert (center.y == DUO_Y) == (name in menu.duos)
+        assert center.y == DUO_Y or center.y < DUO_Y - 1.2 * TILE_SIZE
+        assert all(
+            center.distance_to(other) > TILE_SIZE + 10
+            for key, other in menu.centers.items()
+            if key != name
+        )
+    menu.update(5)
+    menu.draw(pygame.display.get_surface())
 
 
 def test_quit_while_loading():

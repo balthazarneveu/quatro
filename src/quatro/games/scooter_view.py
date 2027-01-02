@@ -38,7 +38,7 @@ from quatro.games.scooter_world import (
     Race,
 )
 from quatro.graphics.animation import race_sprites, scooter_sprites as sprites
-from quatro.graphics.animation.race_sprites import FOX, WHITE, Sky
+from quatro.graphics.animation.race_sprites import WHITE, Sky
 from quatro.graphics.animation.unicorn_sprites import FadingSprite, compress, mix
 from quatro.graphics.sparkles import scaled
 
@@ -189,7 +189,7 @@ class TownView(RaceView):
         self._load_sprites()
         self.rider_visible = True
         self._load_common()
-        self._load_riders(FOX)
+        self._load_riders(sprites.NINA)
         self._place_scenery()
 
     def _load_sprites(self) -> None:
@@ -220,10 +220,10 @@ class TownView(RaceView):
             sprite.preload(NEAREST_LARGE if SIZES[name] > 15 else NEAREST, self.focal)
 
     def set_rider(self, kind: int) -> None:
-        """The fox takes the place of the chosen friend"""
-        if kind != FOX:
+        """Nina takes the place of the chosen friend"""
+        if kind != sprites.NINA:
             self._load_riders(kind)
-            self._load_friend(kind - 1, FOX)
+            self._load_friend(kind - 1, sprites.NINA)
 
     @property
     def rider_height(self) -> float:

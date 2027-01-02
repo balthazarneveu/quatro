@@ -20,7 +20,7 @@ FINALE = 6.5  # seconds, after the finish line: podium
 BRAKING = 1.5  # seconds, after the finish line
 BOOST, BOOST_DURATION = 0.4, 1.5  # Added speed, seconds
 RAMP_LENGTH, RAMP_HEIGHT, RAMP_WIDTH = 7.0, 2.4, 4.6  # Width: from the center
-HOP, BIG_HOP, FREE_HOP = (42.0, 6.0), (60.0, 9.5), (26.0, 3.4)  # Length, height
+HOP, BIG_HOP, FREE_HOP = (44.0, 7.0), (64.0, 12.0), (26.0, 3.4)  # Length, height
 WISH_MEMORY = 1.0  # seconds. The arms can go up before the ramp
 LAST_TRICK = 0.75  # The arms can go up until this part of the hop
 MAGNET_DISTANCE, MAGNET_X = 40.0, 3.8
@@ -49,6 +49,7 @@ WEIGHTS[CLIMB] = 3.0
 # Tricks in the air
 TAILWHIP, SUPERMAN, ROLL_LEFT, ROLL_RIGHT = "tailwhip", "superman", "left", "right"
 SPIN = "spin"
+GAP = 12.0  # Between two pieces of road: a trick, then immediately another one
 GOOD_MERIT = 0.8  # Part of the things to collect, enough to be the first one
 THRESHOLDS = (0.2, 0.45, 0.7)  # Standing needed to overtake each friend
 
@@ -210,20 +211,21 @@ class Race:
         """Pieces of road one after the other, always in another order"""
         others = [self._add_pads, self._add_puddles, self._add_wave]
         position, side = 3.2 * SPEED, random.choice((-1, 1))
-        position = self._add_wave(position, side) + 24
-        position = self._add_ramp(position, 0) + 24  # Nobody can miss the first ones
-        position = self._add_rail(position, 0) + 24
-        position = self._add_wall(position, side) + 24
+        position = self._add_line(position, 0, 0, 4) + GAP
+        position = self._add_ramp(position, 0) + GAP  # Nobody can miss the first ones
+        position = self._add_rail(position, 0) + GAP
+        position = self._add_wall(position, side) + GAP
         bag: list = []
         while position < self.length - 190:
             if not bag:
-                bag = [self._add_ramp, self._add_rail, self._add_wall]
-                random.shuffle(bag)
-                bag.insert(random.randrange(3), others[0])
+                bag = [self._add_ramp, self._add_rail, self._add_ramp, self._add_wall]
+                turn = random.randrange(4)  # Never the same trick twice in a row
+                bag = bag[turn:] + bag[:turn]
+                bag.insert(random.randrange(4), others[0])
                 others.append(others.pop(0))
             side = -side
             place = 0 if random.random() < 0.3 else side
-            position = bag.pop()(position, place) + 24
+            position = bag.pop()(position, place) + GAP
         self.items.sort(key=lambda item: item.position)
 
     def _add_line(self, position, start, end, count, step=10.0) -> float:

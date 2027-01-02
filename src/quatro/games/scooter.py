@@ -41,7 +41,7 @@ from quatro.games.scooter_world import (
 )
 from quatro.games.world_scene import WorldScene
 from quatro.graphics.animation import race_sprites, scooter_sprites as sprites
-from quatro.graphics.animation.race_sprites import ANIMALS, CAT, FOX, RABBIT, WHITE
+from quatro.graphics.animation.race_sprites import WHITE
 from quatro.graphics.animation.unicorn_sprites import RAINBOW, compress
 from quatro.graphics.balance_gauge import BalanceGauge
 from quatro.graphics.pictograms import ARMS_UP, LEAN, MOVE_SIDE
@@ -56,7 +56,7 @@ WATER = [(120, 196, 246), (190, 230, 255), WHITE]
 DUST = [(240, 226, 220), (214, 196, 206)]
 GESTURE_DELAY = 0.2  # seconds
 CROUCH_MEMORY = 0.5
-RIDERS = (FOX, RABBIT, CAT)  # Of the player. The bear is always a friend
+RIDERS = (0, 1, 3)  # Of the player. The last one is always a friend
 TAG_STEPS = (1, 2, 4, 6, 9, 12)  # Tricks needed for each size of the sprayed star
 
 
@@ -76,8 +76,8 @@ class Podium:
             ]
             for kind in range(4)
         ]
-        self.ranking: List[int] = []  # Kinds of animals
-        self.player = FOX
+        self.ranking: List[int] = []  # Of the racers
+        self.player = sprites.NINA
 
     def draw(self, time: float) -> None:
         self.screen.blit(self.picture, (0, 0))
@@ -147,7 +147,7 @@ class ScooterScene(WorldScene):
         self.view = TownView(self.screen, self.race)
         self.podium = Podium(self.screen)
         self.sparkles = Sparkles(self.zoom)
-        heads = [sprites.create_punk_head(kind) for kind in range(4)]
+        heads = [sprites.create_rider_head(kind) for kind in range(4)]
         self.heads = [
             [compress(scaled(head, self.zoom * size)) for head in heads]
             for size in (0.66, 0.9)
@@ -164,11 +164,11 @@ class ScooterScene(WorldScene):
         self.slots = [3.0, 0.0, 1.0, 2.0]  # Place of each head in the row
         self.overtake_age = 10.0
         self.idle_time = 0.0
-        self.kinds = [FOX, 1, 2, 3]  # Of the player, then of the friends
+        self.kinds = [sprites.NINA, 1, 2, 3]  # Of the player, then of the friends
         self.choice = RiderChoice(
             self.screen,
             [sprites.create_rider(kind, 0.1, sprites.FRONT) for kind in RIDERS],
-            [ANIMALS[kind].helmet for kind in RIDERS],
+            [sprites.PEOPLE[kind].helmet for kind in RIDERS],
             self._set_rider,
             self._get_rider_place,
         )
@@ -176,7 +176,7 @@ class ScooterScene(WorldScene):
     def _set_rider(self, index: int) -> None:
         kind = RIDERS[index]
         self.view.set_rider(kind)
-        self.kinds = [kind, *[FOX if k == kind else k for k in (1, 2, 3)]]
+        self.kinds = [kind, *[sprites.NINA if k == kind else k for k in (1, 2, 3)]]
         self.podium.player = kind
 
     def _get_rider_place(self) -> Tuple[float, float, float]:
