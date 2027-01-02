@@ -29,6 +29,7 @@ class WorldScene(Scene):
     SHORT_DURATION = 60.0  # In the adventure
     END_DURATION, SHORT_END_DURATION = 6.0, 3.0
     HINT: Optional[str] = None  # Pictogram of the gesture
+    HINT_Y = 0.87  # Relative to the height of the screen
     SOUNDS: Sequence[str] = ("shimmer_win",)
 
     def __init__(self, screen: pygame.Surface, body_control=None, *args, **kwargs):
@@ -124,4 +125,4 @@ class WorldScene(Scene):
         elif not self.motion.visible:
             draw_pictogram(self.screen, WHERE)
         elif self.hint and self.hint_time > 0:
-            draw_pictogram(self.screen, self.hint, 0.87, 0.75)
+            draw_pictogram(self.screen, self.hint, self.HINT_Y, 0.75)

@@ -1,5 +1,8 @@
 """The magic adventure: many worlds in a row, linked by a tunnel, without any interruption.
 
+It starts with a menu on the touch screen: the full adventure, or a single world. Both of
+them come back to the menu.
+
 The next world is loaded in another thread while the player flies through the tunnel.
 """
 
@@ -18,6 +21,7 @@ from quatro.control.properties import KEYBOARD, WEBCAM
 from quatro.engine.scene import Scene, play_scene
 from quatro.games.common import DEFAULT_GAME_CONFIG
 from quatro.games.finale import Finale
+from quatro.games.menu import ADVENTURE, TILE_SIZE, HomeButton, Menu
 from quatro.games.worlds import WORLDS
 from quatro.graphics.pictograms import TOUCH, WHERE, draw_pictogram
 from quatro.graphics.tunnel import LIGHT, Companion, Iris, Tunnel, rainbow
@@ -34,7 +38,8 @@ from quatro.system.window import init_screen
 
 PICTURES = ASSET_FOLDER / "sprites" / "worlds"  # See script/create_world_pictures.py
 # Phases
-ARRIVE, CHOOSE, FLY, OPEN, PLAY, CLOSE, GATHER, FINALE = (
+MENU, ARRIVE, CHOOSE, FLY, OPEN, PLAY, CLOSE, GATHER, FINALE = (
+    "menu",
     "arrive",
     "choose",
     "fly",
@@ -52,6 +57,7 @@ FLY_DURATION = 2.8  # At least: until the next world is ready
 IRIS_DURATION = 1.1
 GATHER_DURATION = 1.5
 MAX_WORLD_TIME = 120.0  # Long enough for all the worlds: in case of trouble
+MAX_SINGLE_TIME = 600.0  # A world chosen in the menu lasts longer
 DOOR_SIZE = 270  # Pixels, of the pictures of the worlds
 BADGE_SIZE = 62
 KEPT_CACHES = ("quatro.graphics.hud", "quatro.graphics.pictograms")
@@ -124,8 +130,7 @@ class Adventure(Scene):
         super().__init__(screen, keyboard=keyboard)
         self.size = self.width, self.height = screen.get_size()
         self.zoom = self.height / 1280
-        self.remaining = list(worlds)
-        self.visited: List[str] = []
+        self.worlds = list(worlds)
         pictures = {name: load_picture(name) for name in worlds}
         self.pictures = {
             name: resize(picture, DOOR_SIZE * self.zoom)
@@ -135,7 +140,13 @@ class Adventure(Scene):
             name: resize(picture, BADGE_SIZE * self.zoom)
             for name, picture in pictures.items()
         }
-        self.num_worlds = len(self.remaining)
+        tiles = {
+            name: resize(picture, TILE_SIZE * self.zoom)
+            for name, picture in pictures.items()
+        }
+        self.menu = Menu(self.size, tiles)
+        self.home = HomeButton(self.size)
+        self.num_worlds = len(self.worlds)
         self.tunnel = Tunnel(self.size)
         self.iris = Iris(self.size)
         self.companion = Companion(self.size)
@@ -148,9 +159,10 @@ class Adventure(Scene):
         self.charges = [0.0, 0.0]  # Of the doors, from 0 to 1
         self.choice = LEFT
         self.world = ""  # Where we are, or where we go
-        self._enter(ARRIVE)
+        self.chosen: Optional[str] = None  # World of the menu. None = the adventure
+        self.leaving = False  # To the menu, as soon as possible
         self._preload()
-        self.music.play("music_portal")
+        self._open_menu()
 
     def _preload(self) -> None:
         preload_sounds(*EFFECTS, *CHIMES, "music_portal")
@@ -163,15 +175,74 @@ class Adventure(Scene):
         """At the end, whatever the phase is"""
         if self.loader is not None:
             self.loader.join()
-            if self.body_control is None and self.scene is None:
+            if self.phase in (MENU, ARRIVE):  # It was starting the camera
                 self.body_control = self.loader.result
         if self.body_control is not None:
             self.body_control.release_resources()
+
+    # Menu
+
+    def _open_menu(self) -> None:
+        self.remaining = list(self.worlds)
+        self.visited: List[str] = []
+        self.scene = self.finale = None
+        self.leaving = False
+        self.doors = []
+        self.charges = [0.0, 0.0]
+        self.menu.restart()
+        self.music.play("music_portal")
+        self._enter(MENU)
+
+    def touch(self, position: Sequence[float]) -> None:
+        """The screen has been touched"""
+        if self.phase != MENU:
+            if self.home.contains(position) and not self.leaving:
+                self.leaving = True
+                play_sound("pop")
+            return
+        name = self.menu.find(position)
+        if name is None:
+            return
+        play_sound("magic")
+        self.chosen = None if name == ADVENTURE else name
+        self._enter(ARRIVE)
+
+    def _take_camera(self) -> bool:
+        """False while the camera is starting"""
+        if self.loader is None:
+            return True
+        if not self.loader.ready:
+            return False
+        loader, self.loader = self.loader, None
+        if loader.error is not None:
+            raise loader.error
+        self.body_control = loader.result
+        self.motion = BodyMotion(self.body_control)
+        return True
+
+    def _update_menu(self, dt: float) -> None:
+        self.menu.update(dt)
+        self._take_camera()
+
+    def _leave(self) -> None:
+        """Towards the menu: a world closes itself first, and nothing may be loading"""
+        if self.phase == PLAY:
+            self._close()
+        elif self.phase not in (OPEN, CLOSE):
+            if self.phase == ARRIVE and not self._take_camera():
+                return
+            if self.loader is None or self.loader.ready:
+                self.loader = None
+                self._open_menu()
 
     # Update
 
     def update(self, dt: float, keys=None) -> None:
         self.phase_time += dt
+        if pygame.mouse.get_just_pressed()[0]:
+            self.touch(pygame.mouse.get_pos())
+        if self.leaving:
+            self._leave()
         self.motion.update(dt, keys)
         fast = {FLY: 3.2, CLOSE: 2.0, OPEN: 2.0}.get(self.phase, 1.0)
         if self.phase not in (PLAY, FINALE):
@@ -190,15 +261,12 @@ class Adventure(Scene):
 
     def _update_arrive(self, dt: float) -> None:
         """Wait for the camera"""
-        if self.loader is not None:
-            if not self.loader.ready:
-                return
-            loader, self.loader = self.loader, None
-            if loader.error is not None:
-                raise loader.error
-            self.body_control = loader.result
-            self.motion = BodyMotion(self.body_control)
-        if self.phase_time > ARRIVE_DURATION:
+        if not self._take_camera():
+            return
+        if self.chosen is not None:
+            self.doors = [self.chosen]
+            self._fly(LEFT)
+        elif self.phase_time > ARRIVE_DURATION:
             self._choose()
 
     def _choose(self) -> None:
@@ -255,7 +323,10 @@ class Adventure(Scene):
         scene_class = WORLDS[self.world].load_class()
         preload_sounds(scene_class.MUSIC)
         return scene_class(
-            self.screen, self.body_control, short=True, keyboard=self.keyboard
+            self.screen,
+            self.body_control,
+            short=self.chosen is None,
+            keyboard=self.keyboard,
         )
 
     def _update_fly(self, dt: float) -> None:
@@ -264,7 +335,7 @@ class Adventure(Scene):
         loader, self.loader = self.loader, None
         if loader.error is not None:  # The adventure goes on
             traceback.print_exception(loader.error)
-            self._choose()
+            self._continue()
             return
         self.scene = loader.result
         voice.reset(self.scene.MUSIC)
@@ -281,18 +352,29 @@ class Adventure(Scene):
     def _update_play(self, dt: float) -> None:
         if not self.motion.visible:
             self.phase_time -= dt
-        if self.scene.finished or self.phase_time > MAX_WORLD_TIME:
+        limit = MAX_WORLD_TIME if self.chosen is None else MAX_SINGLE_TIME
+        if self.scene.finished or self.phase_time > limit:
             self.score += 1
-            self.companion.position.update(self.width / 2, 1.2 * self.height)
-            play_sound("portal")
-            self.music.play("music_portal")
-            self._enter(CLOSE)
+            self._close()
+
+    def _close(self) -> None:
+        self.companion.position.update(self.width / 2, 1.2 * self.height)
+        play_sound("portal")
+        self.music.play("music_portal")
+        self._enter(CLOSE)
+
+    def _continue(self) -> None:
+        """After a world"""
+        if self.chosen is not None or self.leaving:
+            self._open_menu()
+        else:
+            self._choose()
 
     def _update_close(self, dt: float) -> None:
         if self.phase_time > IRIS_DURATION:
             self.scene = None
             self.visited.append(self.world)
-            self._choose()
+            self._continue()
 
     def _load_finale(self) -> Finale:
         clear_caches()
@@ -317,7 +399,9 @@ class Adventure(Scene):
 
     def _update_finale(self, dt: float) -> None:
         self.finale.update(dt, self.motion)
-        self.finished = self.won = self.finale.finished
+        if self.finale.finished:
+            self.won = True
+            self._open_menu()
 
     # Drawing
 
@@ -326,15 +410,25 @@ class Adventure(Scene):
         if self.phase == FINALE:
             self.finale.draw()
             self._draw_first_light()
+            self.home.draw(screen)
             return
         if self.phase == PLAY:
             self.scene.draw()
+            self.home.draw(screen)
             return
         if self.phase in (OPEN, CLOSE):
             self._draw_iris()
             return
         self.tunnel.draw(screen)
-        self._draw_badges()
+        if self.phase == MENU:
+            self.menu.draw(screen)
+            return
+        if self.chosen is None:
+            self._draw_badges()
+        elif self.phase == ARRIVE:  # Waits for the camera
+            center = self.menu.centers[self.chosen]
+            scale = TILE_SIZE / DOOR_SIZE
+            self._draw_door(self.chosen, center, scale, 0.0)
         if self.phase == CHOOSE:
             self._draw_doors()
         elif self.phase == FLY:
@@ -344,6 +438,7 @@ class Adventure(Scene):
             pictogram = TOUCH if self.motion.visible else WHERE
             if len(self.doors) > 1 or not self.motion.visible:
                 draw_pictogram(screen, pictogram, 0.6, 0.7)
+        self.home.draw(screen)
 
     def _draw_first_light(self) -> None:
         """From the tunnel to the finale"""
@@ -406,10 +501,13 @@ class Adventure(Scene):
         """The chosen door goes to the middle, the other one flies away"""
         ratio = ease(self.phase_time / DOOR_MOVE)
         for side, name in enumerate(self.doors):
-            start = self._door_center(side)
+            start, size = self._door_center(side), 1.0
+            if self.chosen is not None:  # It comes from the menu
+                start, size = self.menu.centers[name], TILE_SIZE / DOOR_SIZE
             if side == self.choice:
                 end = self.tunnel.center
-                self._draw_door(name, start + (end - start) * ratio, 1.0, 1 - ratio)
+                size += (1 - size) * ratio
+                self._draw_door(name, start + (end - start) * ratio, size, 1 - ratio)
             elif ratio < 1:
                 end = start + pygame.Vector2(0, -0.6 * self.height)
                 self._draw_door(name, start + (end - start) * ratio, 1.0, 0.0)

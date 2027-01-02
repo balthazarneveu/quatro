@@ -883,6 +883,107 @@ def rocket() -> Song:
     return song
 
 
+def plane() -> Song:
+    """Wide and proud, above the clouds"""
+    song = Song(104, 24, F, LYDIAN, room=2.2)
+    soaring = (1, 2, 4, 5, 1, 6, (2, 5), 1)
+    form = ((0, soaring), (8, BRIDGE_CHORDS), (16, soaring))
+    sky = song.track(strings, -8, 0, 0.4)
+    wind = song.track(harp, -11, 0.4, 0.4)
+    bass = song.track(double_bass, -7, 0.05, 0.06)
+    for start, part in form:
+        sky.chords(start, part, "x", 62)
+        wind.arpeggio(start, part, (0, 1, 2, 3, 4, 3, 2, 1), 64, length=0.8)
+        bass.bass(start, part, ((0, 1, 1.3), (1.5, 5, 0.4), (2, 8, 0.9), (3, 5, 0.8)))
+    lead = song.track(brass, -3, -0.1, 0.35)
+    lead.melody(0, THEME, STRAIGHT, 0, 0.9)
+    lead.melody(16, THEME, STRAIGHT, 0)
+    high = song.track(flute, -4, 0.15, 0.4)
+    high.melody(8, BRIDGE, STRAIGHT, 1)
+    high.melody(16, SECOND, STRAIGHT, 1, 0.8)
+    song.drum("snare", -17, 0.2, 0.2).hits(0, 24, "x.oox.o.x.oox.oo")
+    song.drum("kick", -10, 0, 0.03).hits(0, 24, "x.......x.......")
+    song.drum("cymbal", -19, -0.2, 0.3).hits(7, 17, ("x|" + ".|" * 7)[:-1])
+    return song
+
+
+def bird() -> Song:
+    """Majestic and slow: the wings and the wind"""
+    song = Song(84, 24, B_FLAT, beats=3, room=2.8)
+    form = ((0, THEME_CHORDS), (8, BRIDGE_CHORDS), (16, THEME_CHORDS))
+    air = song.track(warm_pad, -9, 0, 0.45)
+    wings = song.track(harp, -8, -0.3, 0.4)
+    bass = song.track(double_bass, -8, 0.1, 0.08)
+    for start, part in form:
+        air.chords(start, part, "x", 60)
+        wings.arpeggio(start, part, (0, 1, 2, 3, 2, 1), 58, length=0.9)
+        bass.bass(start, part, ((0, 1, 2.2),))
+    lead = song.track(flute, -3, 0.15, 0.5)
+    lead.melody(0, THEME, WALTZ, 1)
+    lead.melody(16, THEME, WALTZ, 1)
+    horn = song.track(clarinet, -4, -0.15, 0.4)
+    horn.melody(8, BRIDGE, WALTZ, 0)
+    high = song.track(strings, -7, 0.3, 0.45)
+    high.melody(12, BRIDGE[4:], WALTZ, 1, 0.8)
+    high.melody(16, SECOND, WALTZ, 1, 0.8)
+    song.drum("heart", -13, 0, 0.1).hits(0, 24, "x.....|x...o.")
+    song.drum("sweep", -20, 0.3, 0.3).hits(0, 24, "x.....|......")
+    return song
+
+
+def scooter() -> Song:
+    """Sunny pop in the streets"""
+    song = Song(118, 24, F, room=0.9)
+    sunny = (1, 5, 6, 4, 1, 5, (2, 5), 1)
+    form = ((0, sunny), (8, BRIDGE_CHORDS), (16, sunny))
+    bass = song.track(funk_bass, -6, 0, 0.03)
+    strums = song.track(guitar, -6, -0.35, 0.15)
+    keys = song.track(electric_piano, -11, 0.35, 0.2)
+    line = ((0, 1, 0.6), (1, 1, 0.4), (1.5, 5, 0.4), (2.5, 8, 0.4), (3, 5, 0.6))
+    for start, part in form:
+        bass.bass(start, part, line)
+        strums.chords(start, part, "x...x.o..ox.x.o.", 67, length=0.35)
+        keys.chords(start, part, "..o...x...o...x.", 64, length=0.25)
+    lead = song.track(synth, -3, 0.1, 0.2)
+    bells = song.track(marimba, -5, -0.15, 0.2)
+    bells.melody(0, THEME, SYNCOPATED, 1)
+    lead.melody(8, BRIDGE, SYNCOPATED, 0, legato=0.8)
+    lead.melody(16, THEME, SYNCOPATED, 1, 0.9, legato=0.8)
+    bells.melody(16, SECOND, SYNCOPATED, 1, 0.8)
+    song.drum("kick", -7, 0, 0.02).hits(0, 24, "x...x...x...x...")
+    song.drum("clap", -12, 0.1).hits(0, 24, "....x.......x...|....x.......x..o")
+    song.drum("shaker", -18, 0.3).hits(0, 24, "x-o-x-o-x-o-x-o-")
+    song.drum("wood", -18, -0.4).hits(8, 16, "..x..x..x...x...")
+    return song
+
+
+def express() -> Song:
+    """A train at full speed: the snare is the noise of the rails"""
+    song = Song(138, 32, C, MIXOLYDIAN, room=1.0)
+    form = ((0, THEME_CHORDS), (8, BRIDGE_CHORDS), (16, THEME_CHORDS))
+    form += ((24, BRIDGE_CHORDS),)
+    bass = song.track(double_bass, -4, 0.05, 0.04)
+    chug = song.track(guitar, -9, -0.35, 0.12)
+    stabs = song.track(brass, -12, 0.35, 0.2)
+    walk = ((0, 1, 0.8), (1, 3, 0.8), (2, 5, 0.8), (3, 6, 0.8))
+    for start, part in form:
+        bass.bass(start, part, walk)
+        chug.chords(start, part, "..x...x...x...xo", 64, length=0.2)
+        stabs.chords(start, part, "x...........o...", 62, length=0.3)
+    lead = song.track(clarinet, -2, 0.1, 0.2)
+    lead.melody(0, THEME, SYNCOPATED, 1, legato=0.7)
+    horns = song.track(brass, -4, -0.15, 0.25)
+    horns.melody(8, BRIDGE, SYNCOPATED, 0, legato=0.7)
+    horns.melody(16, THEME, SYNCOPATED, 0, legato=0.7)
+    lead.melody(16, SECOND, SYNCOPATED, 1, 0.9, legato=0.7)
+    lead.melody(24, BRIDGE, SYNCOPATED, 1, legato=0.7)
+    song.drum("brush", -12, 0.15, 0.1).hits(0, 32, "xoxxxoxxxoxxxoxx")  # Rails
+    song.drum("kick", -9, 0, 0.02).hits(0, 32, "x.......x.......")
+    song.drum("rim", -17, -0.3).hits(8, 24, "....x.......x...")
+    song.drum("triangle", -22, 0.5, 0.4).hits(0, 32, "x...|....|....|....")
+    return song
+
+
 def portal() -> Song:
     """The theme, plainly, in the magic tunnel. Twice faster: the whole theme in 16 s"""
     song = Song(120, 8, F, room=3.2)
@@ -952,6 +1053,10 @@ PIECES = {
         frog,
         fireflies,
         rocket,
+        plane,
+        bird,
+        scooter,
+        express,
         portal,
         finale,
     )

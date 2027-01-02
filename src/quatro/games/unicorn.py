@@ -47,7 +47,8 @@ from quatro.graphics.sparkles import Sparkles, create_twinkles, scaled
 from quatro.sound.sound import play_sound
 
 UNICORN_Z = 26.0  # Distance to the camera
-CAMERA_HEIGHT = 16.0
+CAMERA_HEIGHT = 24.0  # High enough to see the road ahead, above the unicorn
+UNICORN_SCALE = 0.64  # Of its images
 FOCAL = 700.0
 HORIZON = 0.415  # Relative to the height of the screen
 DRAW_SEGMENTS = 54
@@ -93,6 +94,7 @@ class UnicornView:
         self.width, self.height = screen.get_size()
         self.zoom = self.height / 1280
         self.focal = FOCAL * self.zoom
+        self.body_zoom = UNICORN_SCALE * self.zoom
         self.horizon = round(self.height * HORIZON)
         self.time = 0.0
         self.theme = self.previous_theme = 0
@@ -141,8 +143,8 @@ class UnicornView:
             "whale": (sprites.create_whale(), 30.0),
             "castle": (sprites.create_castle(), 58.0),
             "ring": (sprites.create_ring(), 25.0),
-            "heart": (sprites.create_heart(), 4.2),
-            "star": (sprites.create_star(), 4.4),
+            "heart": (sprites.create_heart(), 5.2),
+            "star": (sprites.create_star(), 5.4),
         }
         for index in range(3):
             images[f"lollipop{index}"] = (sprites.create_lollipop(index), 9.0)
@@ -167,17 +169,17 @@ class UnicornView:
                     if look == 1:
                         image = pygame.transform.flip(image, True, False)
                     for tilt in TILTS:
-                        turned = pygame.transform.rotozoom(image, -tilt, self.zoom)
+                        turned = pygame.transform.rotozoom(image, -tilt, self.body_zoom)
                         compress(turned)
                         # Turns around the middle of the body, not of the image
-                        offset = pygame.Vector2(0, center).rotate(tilt) * self.zoom
+                        offset = pygame.Vector2(0, center).rotate(tilt) * self.body_zoom
                         key = flying, phase, look, tilt
                         self.unicorns[key] = turned, offset
         self.wing_images = {}
         for phase in range(WING_PHASES):
             image = sprites.create_wing(phase / (WING_PHASES - 1))
             for size in range(1, WING_SIZES + 1):
-                right = scaled(image, self.zoom * 1.05 * size / WING_SIZES)
+                right = scaled(image, self.body_zoom * 1.05 * size / WING_SIZES)
                 left = pygame.transform.flip(right, True, False)
                 for side, wing in ((-1, left), (1, right)):
                     self.wing_images[phase, size, side] = compress(wing)
@@ -188,7 +190,7 @@ class UnicornView:
             frames = []
             for phase in range(6):
                 image = sprites.create_unicorn(phase / 6, False, coat, colors)
-                frames.append(scaled(image, 0.5 * self.zoom).convert_alpha())
+                frames.append(scaled(image, 0.55 * self.body_zoom).convert_alpha())
             self.baby_images.append(frames)
 
     def _load_rainbow(self) -> None:
@@ -284,14 +286,14 @@ class UnicornView:
             side = random.choice((-1, 1))
             if flying:
                 dx, dy = side * random.uniform(20, 220) * self.wings, -190
-                self.sparkles.add(x + dx * self.zoom, y + dy * self.zoom, 90)
+                self.sparkles.add(x + dx * self.body_zoom, y + dy * self.body_zoom, 90)
             else:
-                dx = side * random.uniform(24, 62) * self.zoom
+                dx = side * random.uniform(24, 62) * self.body_zoom
                 self.sparkles.add(x + dx, y - 6 * self.zoom, 170)
 
     def add_flying_star(self, heart: bool) -> None:
         x, y = self.unicorn_position
-        self.flying_stars.append([x, y - 200 * self.zoom, 0.0, heart])
+        self.flying_stars.append([x, y - 200 * self.body_zoom, 0.0, heart])
 
     def _update_flying_stars(self, dt: float) -> None:
         for star in self.flying_stars:
@@ -533,7 +535,7 @@ class UnicornView:
         frames = self.baby_images[0 if x < 0 else 1]
         phase = self.time * 1.6 + (0.5 if x > 0 else 0)
         image = frames[int(phase * 6) % 6]
-        jump = 46 * abs(math.sin(math.pi * phase)) * self.zoom
+        jump = 46 * abs(math.sin(math.pi * phase)) * self.body_zoom
         rect = image.get_rect(midbottom=(projection[0], projection[1] - jump))
         self.screen.blit(image, rect)
 
@@ -545,7 +547,7 @@ class UnicornView:
         flying = ride.flying and ride.height > 1.5
         if not ride.is_hole(ride.position):
             size = max(0.4, 1 - abs(ride.height) / 22)
-            shadow = pygame.Rect(0, 0, 190 * size * self.zoom, 34 * size * self.zoom)
+            shadow = pygame.Rect(0, 0, 190 * size * self.body_zoom, 34 * size * self.body_zoom)
             shadow.center = (x, ground)
             pygame.draw.ellipse(self.screen, (150, 120, 190), shadow)
         phases = FLIGHT_PHASES if flying else GALLOP_PHASES
@@ -554,7 +556,7 @@ class UnicornView:
             tilt = TILTS[int(2.5 + 2.4 * math.sin(14 * self.time))]
         phase = int(self.gallop * phases)
         image, offset = self.unicorns[flying, phase, self.look, tilt]
-        body = pygame.Vector2(x, y - UNICORN_GROUND * self.zoom)
+        body = pygame.Vector2(x, y - UNICORN_GROUND * self.body_zoom)
         self._draw_wings(body, tilt)
         center = body - offset
         self.screen.blit(image, image.get_rect(center=center))
@@ -567,7 +569,7 @@ class UnicornView:
         phase = round(beat * (WING_PHASES - 1))
         for side in (-1, 1):
             image = self.wing_images[phase, size, side]
-            start = pygame.Vector2(side * 34, -28).rotate(tilt) * self.zoom + body
+            start = pygame.Vector2(side * 34, -28).rotate(tilt) * self.body_zoom + body
             if side == 1:
                 rect = image.get_rect(midleft=start)
             else:
@@ -611,6 +613,7 @@ def road_colors(n: int, parity: int, mask: int, previous: int, theme: int, step:
 class UnicornScene(WorldScene):
     MUSIC = "music_unicorn"
     HINT = MOVE_SIDE
+    HINT_Y = 0.115  # The unicorn is at the bottom
     SOUNDS = (
         "shimmer_win",
         "sparkle",
@@ -654,7 +657,7 @@ class UnicornScene(WorldScene):
     def _handle(self, event: str) -> None:
         zoom = self.zoom
         x, y = self.view.unicorn_position
-        middle = (x, y - 190 * zoom)
+        middle = (x, y - 190 * self.view.body_zoom)
         if event == STAR:
             play_sound(f"chime_{min(self.ride.combo, CHIMES) - 1}")
             self.view.add_flying_star(self.ride.combo % 2 == 0)
