@@ -42,6 +42,10 @@ BOMB_POINTS = 4  # Lost
 FRENZY_DURATION = 5.0
 FRENZY_TIMES = (28.0, 60.0)  # When the golden fruit is thrown
 BOMBS_START = 20.0
+# The bombs cross the top of the screen: never near the hands of a player who rests
+BOMB_Y = (0.36, 0.43)  # Start and end, relative to the height
+BOMB_CROSSING = 2.1  # seconds
+BOMB_BLADE_SPEED = 480.0  # Only a real slice makes it explode
 
 # Events
 SLICE, COMBO, EXPLOSION, FRENZY, START, WON, TIME_OUT = (
@@ -218,7 +222,18 @@ class FruitWorld:
         random.shuffle(lanes)
         return lanes
 
+    def _add_bomb(self) -> None:
+        """From one side to the other one"""
+        side = random.choice((-1, 1))
+        margin = RADIUS[BOMB] + 20
+        x = self.width / 2 - side * (self.width / 2 + margin)
+        vx = side * (self.width + 2 * margin) / BOMB_CROSSING
+        y = random.uniform(*BOMB_Y) * HEIGHT
+        self.fruits.append(Fruit(BOMB, x, y, vx, -GRAVITY * BOMB_CROSSING / 2))
+
     def _add(self, kind: str, x: float) -> None:
+        if kind == BOMB:
+            return self._add_bomb()
         start = HEIGHT + 100
         top = random.uniform(0.25, 0.44) * HEIGHT
         speed = math.sqrt(2 * GRAVITY * (start - top))
@@ -231,10 +246,13 @@ class FruitWorld:
         events = []
         for start, end, player in blades:
             move = pygame.Vector2(end) - pygame.Vector2(start)
-            if move.length() < MIN_BLADE_SPEED * dt:
+            speed = move.length() / dt
+            if speed < MIN_BLADE_SPEED:
                 continue
             angle = math.degrees(math.atan2(-move.y, move.x))
             for fruit in list(self.fruits):
+                if fruit.kind == BOMB and speed < BOMB_BLADE_SPEED:
+                    continue
                 margin = BOMB_MARGIN if fruit.kind == BOMB else BLADE_RADIUS
                 distance = distance_to_segment((fruit.x, fruit.y), start, end)
                 if distance < RADIUS[fruit.kind] + margin:

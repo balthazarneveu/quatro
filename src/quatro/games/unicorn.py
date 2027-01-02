@@ -547,7 +547,9 @@ class UnicornView:
         flying = ride.flying and ride.height > 1.5
         if not ride.is_hole(ride.position):
             size = max(0.4, 1 - abs(ride.height) / 22)
-            shadow = pygame.Rect(0, 0, 190 * size * self.body_zoom, 34 * size * self.body_zoom)
+            shadow = pygame.Rect(
+                0, 0, 190 * size * self.body_zoom, 34 * size * self.body_zoom
+            )
             shadow.center = (x, ground)
             pygame.draw.ellipse(self.screen, (150, 120, 190), shadow)
         phases = FLIGHT_PHASES if flying else GALLOP_PHASES

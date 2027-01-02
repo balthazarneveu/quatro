@@ -165,6 +165,22 @@ def test_combo():
     assert names(events).count(COMBO) == 1 and world.points == 7
 
 
+def test_bombs_stay_at_the_top():
+    """The hands of a player who rests are at the bottom"""
+    for _ in range(40):
+        world = FruitWorld()
+        world.fruits = []
+        world._add(BOMB, 300)
+        bomb = world.fruits[0]
+        seen = 0
+        for _ in range(180):
+            bomb.update(1 / 60)
+            if -60 < bomb.x < world.width + 60:
+                seen += 1
+                assert 0 < bomb.y < 0.45 * HEIGHT
+        assert seen > 90
+
+
 def test_bomb_is_not_the_end():
     world = create_started_world(Fruit(BOMB, 300, 500))
     world.points = 10

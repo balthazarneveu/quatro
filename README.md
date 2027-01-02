@@ -8,8 +8,9 @@
 # Games
 Move in front of the camera (Raspberry Pi AI camera or webcam), or use the arrow keys.
 
-- 🌈 `python script/launch_single_game.py -g adventure`: **the magic adventure** chains 11 worlds of about one minute, without
-  any interruption. Between two worlds, a little star flies through a tunnel: raise a hand to choose the next door. Everything ends with fireworks.
+- 🌈 `python script/launch_single_game.py -g adventure`: **the magic adventure**. On the touch screen, choose a single world
+  or the big star: all the worlds in a row, about one minute each, without any interruption. Between two worlds, a little star flies through a tunnel: raise a hand to choose the next door. Everything ends with fireworks.
+  The little house in the corner goes back to the first screen.
 - 🦁 `python script/launch_single_game.py -g lion`: collect water, move left and right.
 - 🐰 `python script/launch_single_game.py -g bunny`: collect carrots, move left and right.
 - ⛵ `python script/launch_single_game.py -g boat`: **lean** to steer the boat, rescue the animals
@@ -24,7 +25,9 @@ Move in front of the camera (Raspberry Pi AI camera or webcam), or use the arrow
 - The other worlds of the adventure can also be played alone, a bit longer:
   🦄 `unicorn` (move, raise the arms to leap), 🦋 `butterfly` (flap the arms), 🐧 `penguin` (move, crouch to go faster),
   🐢 `turtle` (swim with the arms), 🐸 `frog` (crouch, then jump), ✨ `fireflies` (light up the forest with the hands),
-  🚀 `rocket` (raise the arms to go faster).
+  🚀 `rocket` (space shuttle: raise the arms to go faster), ✈️ `plane` (straight arms, tilt them to turn),
+  🪽 `bird` (same thing, and flap to go up), 🛴 `scooter` (move, raise the arms on the ramps), 🚄 `express` (train race: change
+  lanes, jump), 🦁 `statue` (dance, and freeze when the music stops), 🎸 `guitar` (raise the left or the right arm in rhythm).
 
 Add a world: see `src/quatro/games/world_scene.py`, `src/quatro/games/worlds.py` and `script/preview_scene.py`.
 
