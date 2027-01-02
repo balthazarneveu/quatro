@@ -25,7 +25,6 @@ STEP = 0.064  # Of the logarithm of the sizes of the sprites
 # Reduction of the ground (x, z), and its blur accepted before using the following one
 LEVELS = ((1, 1), (2, 4), (4, 12), (6, 36))
 MAX_SQUEEZE = 2.2
-MASKS = (0xFF0000, 0xFF00, 0xFF)
 POOL = ThreadPoolExecutor(2)
 NEAR_DEPTH = 280.0  # The ground is blurry: a quarter of the resolution is enough
 
@@ -42,13 +41,6 @@ def fog_amount(depth):
     """0 = clear, 1 = hidden. Number or array"""
     ratio = np.clip((depth - FOG_START) / (FOG_END - FOG_START), 0.0, 1.0)
     return FOG_MAX * ratio**0.9
-
-
-def as_array(surface: pygame.Surface) -> np.ndarray:
-    """Rows, columns, BGRA. Shares the memory of the surface"""
-    width, height = surface.get_size()
-    buffer = np.frombuffer(surface.get_buffer(), np.uint8)
-    return buffer.reshape(height, surface.get_pitch() // 4, 4)[:, :width]
 
 
 class Ground:
@@ -200,15 +192,12 @@ class FlightView:
         # Bottom of the screen, even smaller
         self.near_pixels = np.zeros((size[1] // 2, size[0] // 2, 4), np.uint8)
         self.items: List[tuple] = []
-        # Fast path: the picture is enlarged directly into the screen
-        self.direct = (
-            screen.get_bitsize() == 32
-            and screen.get_masks()[:3] == MASKS
-            and screen.get_pitch() == 4 * self.width
-            and (self.width % 4, self.height % 4) == (0, 0)
-        )
+        # Never the memory of the screen itself: a thread which releases it too late
+        # would leave it locked, and the next drawing would fail
         size = 4 * (self.width // 4), 4 * (self.height // 4)
-        self.buffer = None if self.direct else pygame.Surface(size, 0, 32, (*MASKS, 0))
+        self.pixels = np.zeros((size[1], size[0], 4), np.uint8)
+        self.picture = pygame.image.frombuffer(self.pixels, size, "BGRA")
+        self.picture.set_alpha(None)  # Opaque: a fast copy
         self._rotate()
 
     def _rotate(self) -> None:
@@ -396,16 +385,8 @@ class FlightView:
         )
 
     def _enlarge(self, split: int) -> None:
-        if self.direct:
-            self._enlarge_into(self.screen, split)
-            return
-        self._enlarge_into(self.buffer, split)
-        size = self.width, self.height
-        self.screen.blit(pygame.transform.scale(self.buffer, size), (0, 0))
-
-    def _enlarge_into(self, canvas: pygame.Surface, split: int) -> None:
         """The picture has half the resolution above the split, a quarter below"""
-        pixels = as_array(canvas)
+        pixels = self.pixels
 
         def enlarge(source, start, end):
             part = pixels[start:end]
@@ -421,3 +402,7 @@ class FlightView:
                 partial(enlarge, near[split // 2 :], 2 * split, len(pixels)),
             )
         )
+        picture, size = self.picture, (self.width, self.height)
+        if picture.get_size() != size:
+            picture = pygame.transform.scale(picture, size)
+        self.screen.blit(picture, (0, 0))

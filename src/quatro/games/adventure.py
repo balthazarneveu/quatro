@@ -135,11 +135,14 @@ class Adventure(Scene):
         screen: pygame.Surface,
         create_camera: Optional[Callable] = None,
         keyboard: bool = True,
-        worlds: Sequence[str] = tuple(WORLDS),
+        worlds: Optional[Sequence[str]] = None,
     ):
+        """worlds: all the ones with a picture by default"""
         super().__init__(screen, keyboard=keyboard)
         self.size = self.width, self.height = screen.get_size()
         self.zoom = self.height / 1280
+        if worlds is None:
+            worlds = [n for n in WORLDS if (PICTURES / f"{n}.png").exists()]
         self.worlds = list(worlds)
         self.visits: Dict[str, int] = {}  # Since the program has started
         pictures = {name: load_picture(name) for name in worlds}
@@ -266,7 +269,18 @@ class Adventure(Scene):
             self._update_companion(dt)
         getattr(self, f"_update_{self.phase}")(dt)
         if self.scene is not None:
-            self.scene.update(dt, keys)
+            try:
+                self.scene.update(dt, keys)
+            except Exception:
+                self._abandon()
+
+    def _abandon(self) -> None:
+        """A world does not work any more: the adventure goes on without it"""
+        traceback.print_exc()
+        self.scene = None
+        self.screen.set_clip(None)
+        self.music.play("music_portal")
+        self._continue()
 
     def _update_companion(self, dt: float) -> None:
         x = 0.5 + 0.3 * self.motion.side
@@ -424,6 +438,14 @@ class Adventure(Scene):
     # Drawing
 
     def draw(self) -> None:
+        if self.scene is None:
+            return self._draw()
+        try:
+            self._draw()
+        except Exception:
+            self._abandon()
+
+    def _draw(self) -> None:
         screen = self.screen
         if self.phase == FINALE:
             self.finale.draw()

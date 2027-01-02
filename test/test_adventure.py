@@ -228,6 +228,20 @@ def test_trip():
     assert len(set(second)) == 8 and len(set(first) & set(second)) <= 2
 
 
+@pytest.mark.parametrize("method", ["update", "draw"])
+@pytest.mark.parametrize("choice, phase", [("moto", MENU), ("adventure", CHOOSE)])
+def test_a_crash_does_not_stop_everything(monkeypatch, method, choice, phase):
+    def crash(*args):
+        raise pygame.error("Crash")
+
+    TinyWorld.duration = 1000.0
+    game = Game(choice=choice)
+    game.play(PLAY, 30, raise_hand(1))
+    monkeypatch.setattr(TinyWorld, method, crash)
+    game.play(phase, 3)
+    assert game.adventure.scene is None
+
+
 def test_rows():
     rows = split_rows(list(WORLDS))
     assert sum(len(row) for row in rows) == len(WORLDS)
