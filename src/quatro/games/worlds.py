@@ -64,7 +64,7 @@ WORLDS = {
     "mushroom": World("mushroom", "MushroomScene", (120, 220, 170), True),
     "elephant": World("elephant", "ElephantScene", (240, 190, 110), True),
     "camel": World("camel", "CamelScene", (255, 200, 120), False),
-    "zebra": World("zebra", "ZebraScene", (240, 240, 250), True),
+    "zebra": World("zebra_ride", "ZebraRideScene", (240, 240, 250), True),
     "sphinx": World("sphinx", "SphinxScene", (255, 206, 110), True),
     "raft": World("raft", "RaftScene", (90, 220, 210), False),
     "morning": World("morning", "MorningScene", (255, 190, 130), True),
