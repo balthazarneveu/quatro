@@ -180,6 +180,11 @@ class Adventure(Scene):
         if self.body_control is not None:
             self.body_control.release_resources()
 
+    @property
+    def frame_rate(self) -> int:
+        """Slower while a world is being prepared: the processor is shared"""
+        return 30 if self.phase in (FLY, GATHER) and self.loader is not None else 60
+
     # Menu
 
     def _open_menu(self) -> None:

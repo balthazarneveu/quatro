@@ -42,6 +42,7 @@ class Scene(ABC):
     GOAL = ""  # Phrase said when the game starts
     GO_SOUND = GO_SOUND
     LOADING_COLOR = (54, 146, 230)
+    frame_rate = 60  # Images per second, at most
 
     def __init__(
         self,
@@ -148,6 +149,6 @@ def play_scene(scene: Scene, log_performance: bool = False) -> dict:
         if performance_tracker:
             performance_tracker.track_performance()
         pygame.display.flip()
-        dt = min(clock.tick(60) / 1000, MAX_DT)
+        dt = min(clock.tick(scene.frame_rate) / 1000, MAX_DT)
     context[SCORE] = scene.score
     return context
