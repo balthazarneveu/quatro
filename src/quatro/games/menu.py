@@ -12,15 +12,16 @@ from quatro.games.worlds import WORLDS
 from quatro.graphics.tunnel import LIGHT, create_star, rainbow
 
 ADVENTURE = "adventure"
-TILE_SIZE = 110  # Pixels
+TILE_SIZE = 94  # Pixels
 ROW_HEIGHT = 166
 FIRST_ROW = 468
 HONEYCOMB = 23  # Largest number of worlds. With more of them: a simple grid
 GRID_ROW_HEIGHT, GRID_FIRST_ROW = 134, 400
-COLUMN_WIDTH = 0.195  # Relative to the width of the screen
+COLUMN_WIDTH, GRID_COLUMN_WIDTH = 0.195, 0.161  # Relative to the width of the screen
 PORTAL_Y, PORTAL_RADIUS = 172, 130
 PORTAL_COLORS = 7
 LARGE_ROW, SMALL_ROW = 5, 4
+GRID_ROW = 6
 APPEAR_DURATION = 0.35  # seconds
 APPEAR_DELAY = 0.035  # Between two tiles
 HOME_RADIUS = 38
@@ -29,10 +30,10 @@ HOME_MARGIN = 54
 
 def split_rows(names: Sequence[str]) -> List[Sequence[str]]:
     """Honeycomb: rows of 5 and 4 worlds, one after the other. Or a grid"""
-    small_row = SMALL_ROW if len(names) <= HONEYCOMB else LARGE_ROW
+    sizes = (LARGE_ROW, SMALL_ROW) if len(names) <= HONEYCOMB else (GRID_ROW,) * 2
     rows, start = [], 0
     while start < len(names):
-        size = small_row if len(rows) % 2 else LARGE_ROW
+        size = sizes[len(rows) % 2]
         rows.append(names[start : start + size])
         start += size
     return rows
@@ -49,12 +50,13 @@ class Menu:
         self.pictures = pictures
         self.time = 0.0
         self.centers: Dict[str, pygame.Vector2] = {}
-        first, height = FIRST_ROW, ROW_HEIGHT
+        first, height, step = FIRST_ROW, ROW_HEIGHT, COLUMN_WIDTH
         if len(pictures) > HONEYCOMB:
             first, height = GRID_FIRST_ROW, GRID_ROW_HEIGHT
+            step = GRID_COLUMN_WIDTH
         for row, names in enumerate(split_rows(list(pictures))):
             for column, name in enumerate(names):
-                x = 0.5 + (column - (len(names) - 1) / 2) * COLUMN_WIDTH
+                x = 0.5 + (column - (len(names) - 1) / 2) * step
                 y = (first + row * height) * self.zoom
                 self.centers[name] = pygame.Vector2(x * self.width, y)
         self.portal = pygame.Vector2(self.width / 2, PORTAL_Y * self.zoom)

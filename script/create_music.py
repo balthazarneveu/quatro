@@ -1386,6 +1386,77 @@ def rooster() -> Song:
     return song
 
 
+def shoal() -> Song:
+    """Breathing under the sea, a thousand small fishes around"""
+    song = Song(72, 16, D, LYDIAN, room=3.2)
+    calm = (1, 2, 6, 4, 1, 2, (4, 5), 1)
+    form = ((0, calm), (8, BRIDGE_CHORDS))
+    breath = song.track(warm_pad, -8, 0, 0.5)
+    fishes = song.track(celesta, -10, 0.4, 0.5)
+    deep = song.track(deep_marimba, -7, -0.35, 0.4)
+    for start, part in form:
+        breath.chords(start, part, "x", 60)
+        fishes.arpeggio(start, part, (0, 2, 4, 3, 5, 4, 2, 3), 74, length=0.4)
+        deep.arpeggio(start, part, (0, None, 2, None, 1, None, 2, None), 55)
+    lead = song.track(harp, 0, 0.1, 0.5)
+    lead.melody(0, THEME, STRAIGHT, 1)
+    wind = song.track(flute, -3, -0.1, 0.5)
+    wind.melody(8, BRIDGE, STRAIGHT, 1, 0.9)
+    lead.melody(8, ((), (5, 8, 5), (), (6, 8, 6)) * 2, STRAIGHT, 0, 0.7)
+    song.drum("heart", -14, 0, 0.1).hits(0, 16, "x.......o.......")
+    return song
+
+
+def fox() -> Song:
+    """Light steps along the river, in the rain"""
+    song = Song(108, 24, C, MINOR, room=2.0)
+    woods = (1, 6, 3, 7, 1, 6, (4, 5), 1)
+    clearing = (6, 3, 4, 1, 6, 3, 4, 5)
+    form = ((0, woods), (8, clearing), (16, woods))
+    steps = song.track(pizzicato, -5, 0, 0.15)
+    river = song.track(harp, -9, -0.4, 0.45)
+    rain = song.track(celesta, -14, 0.45, 0.45)
+    for start, part in form:
+        steps.bass(start, part, ((0, 1, 0.5), (1.5, 5, 0.4), (2, 8, 0.5), (3, 5, 0.4)))
+        river.arpeggio(start, part, (0, 1, 2, 3, 4, 3, 2, 1), 62, length=0.7)
+        rain.arpeggio(start, part, (None, 4, None, None, 3, None, 5, None), 76)
+    lead = song.track(clarinet, -1, 0.1, 0.35)
+    lead.melody(0, THEME, BOUNCY, 1, legato=0.7)
+    violins = song.track(strings, -3, -0.1, 0.45)
+    violins.melody(8, BRIDGE, STRAIGHT, 1)
+    lead.melody(16, THEME, STRAIGHT, 1)
+    violins.melody(16, SECOND, STRAIGHT, 1, 0.8)
+    song.drum("shaker", -20, 0.3).hits(0, 24, "x-o-x-o-x-o-x-o-")
+    song.drum("tom", -13, -0.1, 0.25).hits(8, 16, "x.....o.x.......")
+    song.drum("brush", -17, -0.25).hits(0, 24, "....x.......x...")
+    return song
+
+
+def snails() -> Song:
+    """A very serious race, for very small racers"""
+    song = Song(138, 32, F, swing=0.6, room=1.1)
+    form = ((0, THEME_CHORDS), (8, THEME_CHORDS), (16, BRIDGE_CHORDS))
+    form += ((24, THEME_CHORDS),)
+    bass = song.track(tuba, -4, 0, 0.08)
+    off = song.track(pizzicato, -8, 0.35, 0.15)
+    for start, part in form:
+        bass.bass(start, part, ((0, 1, 0.5), (2, 5, 0.5)))
+        off.chords(start, part, "....x.......x...", 68, length=0.25)
+    lead = song.track(clarinet, -1, -0.1, 0.2)
+    lead.melody(0, THEME, BOUNCY, 1, legato=0.5)
+    small = song.track(music_box, -3, 0.3, 0.3)
+    small.melody(8, THEME, BOUNCY, 1)
+    horns = song.track(brass, -3, 0.1, 0.25)
+    horns.melody(16, BRIDGE, SYNCOPATED, 0, legato=0.6)
+    horns.melody(24, THEME, SYNCOPATED, 0, legato=0.6)
+    lead.melody(24, SECOND, BOUNCY, 1, 0.8, legato=0.5)
+    song.drum("snare", -15, 0.1, 0.1).hits(0, 32, "o.o.x.oo|o.o.x.xx")
+    song.drum("kick", -9, 0, 0.02).hits(0, 32, "x.......x.......")
+    song.drum("wood", -17, -0.4, 0.1).hits(0, 32, "x.x.x.x.x.x.x.xx")
+    song.drum("clap", -16, 0.25, 0.15).hits(24, 8, "....x.......x...")
+    return song
+
+
 def portal() -> Song:
     """The theme, plainly, in the magic tunnel. Twice faster: the whole theme in 16 s"""
     song = Song(120, 8, F, room=3.2)
@@ -1475,6 +1546,9 @@ PIECES = {
         dolphin,
         whale,
         rooster,
+        shoal,
+        fox,
+        snails,
         portal,
         finale,
     )

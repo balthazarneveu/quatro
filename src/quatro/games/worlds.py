@@ -57,6 +57,9 @@ WORLDS = {
     "dolphin": World("dolphin", "DolphinScene", (70, 180, 255), True),
     "whale": World("whale", "WhaleScene", (90, 130, 240), True),
     "rooster": World("rooster", "RoosterScene", (255, 170, 70), True),
+    "shoal": World("shoal", "ShoalScene", (80, 220, 230), True),
+    "fox": World("fox", "FoxScene", (255, 140, 70), True),
+    "snails": World("snails", "SnailsScene", (230, 90, 80), True),
 }
 
 
