@@ -4,6 +4,7 @@ The legs are ignored, as they are often out of the image. All the lengths are re
 the width of the shoulders, whatever the size of the player and the distance to the camera.
 """
 
+import math
 from collections import deque
 from typing import List, Optional
 
@@ -35,6 +36,11 @@ JUMP_COOLDOWN = 0.6  # seconds
 CROUCH_START, CROUCH_END = 0.2, 0.75
 BASELINE_POSES = 40  # Usual height of the shoulders: median of the last ones
 MAX_POSE_INTERVAL = 0.3  # seconds
+FULL_BANK = 30.0  # degrees, of the line between the hands
+SPREAD_START, SPREAD_END = 1.5, 2.5  # Distance between the hands
+MOVING_POINTS = (0, *range(5, 11))  # Nose, shoulders, elbows, wrists
+MIN_CONFIDENCE = 0.4
+STILL_NOISE = 0.05  # Move of a point between two images when nobody moves
 
 
 class BodyMotion:
@@ -49,6 +55,10 @@ class BodyMotion:
     flapped: True during one frame, when both arms (or the only visible one) went down
     jumped: True during one frame, when the player jumps
     crouch: 0 to 1
+    spread: 0 to 1, both arms straight on the sides, like a plane or a bird. Smooth
+    bank: -1 to 1, tilt of the line between the hands: 1 = the right hand is down. Smooth.
+        Keeps its value while a hand is lost, 0 when the arms are not spread
+    movement: speed of the whole upper body, in shoulders per second. 0 = statue
     """
 
     def __init__(self, body_control=None):
@@ -57,6 +67,7 @@ class BodyMotion:
         self.hands: List[Optional[Vector]] = [None, None]
         self.energies = [0.0, 0.0]
         self.crouch = 0.0
+        self.spread = self.bank = self.movement = 0.0
         self.flapped = self.jumped = False
         self.height = 0.0  # Of the shoulders above their usual height
         self.age = LOST_PLAYER_DELAY  # Of the last pose
@@ -73,6 +84,10 @@ class BodyMotion:
         self._jump_age = JUMP_COOLDOWN
         self._in_the_air = False
         self._key_flap = 0.0
+        self._target_spread = 1.0 if body_control is None else 0.0
+        self._target_bank = self._target_movement = 0.0
+        self._bank_follower = SmoothFollower()
+        self._previous_points = None
 
     @property
     def visible(self) -> bool:
@@ -103,7 +118,7 @@ class BodyMotion:
         )
 
     def update(self, dt: float, keys=None) -> None:
-        """Keys: left and right, up = arms up and jump, down = crouch, space = flap"""
+        """Keys: left and right (and bank), up = arms up and jump, down = crouch, space = flap"""
         self.time += dt
         self.age += dt
         self._jump_age += dt
@@ -122,12 +137,17 @@ class BodyMotion:
                 self.age = 0.0
         if self.age > MAX_POSE_INTERVAL:
             self._speeds = [0.0, 0.0]
+            self._target_movement = 0.0
+        if self.body_control is not None and not self.hands_visible:
+            self._target_spread = self._target_bank = 0.0
+        bank, movement = self._target_bank, self._target_movement
         side, lean = self._target_side, self._target_lean
         crouch, speeds = self._target_crouch, self._speeds
         if keys is not None:
             direction = keys[pygame.K_RIGHT] - keys[pygame.K_LEFT]
             if direction:
-                side = lean = float(direction)
+                side = lean = bank = float(direction)
+                movement = 2.0
                 self.age = 0.0
             if keys[pygame.K_DOWN]:
                 crouch, self.age = 1.0, 0.0
@@ -137,6 +157,7 @@ class BodyMotion:
                 self._hand_ages = [0.0, 0.0]
                 self._jump()
             if keys[pygame.K_SPACE]:
+                movement = 2.0
                 speeds, self.age = [FULL_SPEED, FULL_SPEED], 0.0
                 self._key_flap += dt
                 if self._key_flap > 0.45:
@@ -144,6 +165,9 @@ class BodyMotion:
                     self.flapped = True
         self.side = self._side_follower.update(self.side, side, dt)
         self.lean = self._lean_follower.update(self.lean, lean, dt)
+        self.bank = self._bank_follower.update(self.bank, bank, dt)
+        self.spread += (self._target_spread - self.spread) * min(1.0, dt / 0.2)
+        self.movement += (movement - self.movement) * min(1.0, dt / 0.1)
         self.crouch += (crouch - self.crouch) * min(1.0, dt / 0.12)
         for index, speed in enumerate(speeds):
             energy = min(speed / FULL_SPEED, 1.3)
@@ -170,6 +194,40 @@ class BodyMotion:
         self._see_lean()
         self._see_height(center.y)
         self._see_hands(keypoints, center, interval)
+        self._see_wings()
+        self._see_movement(keypoints, interval)
+
+    def _see_wings(self) -> None:
+        left, right = self.hands
+        if left is None or right is None:
+            return
+        line = right - left
+        ratio = (line.length() - SPREAD_START) / (SPREAD_END - SPREAD_START)
+        on_the_sides = left.x < -0.5 and right.x > 0.5
+        self._target_spread = min(max(ratio, 0.0), 1.0) if on_the_sides else 0.0
+        if self._target_spread > 0.2:
+            angle = math.degrees(math.atan2(line.y, line.x))
+            self._target_bank = min(max(angle / FULL_BANK, -1.0), 1.0)
+        else:
+            self._target_bank = 0.0
+
+    def _see_movement(self, keypoints, interval: float) -> None:
+        """Average of the points seen in the last two images"""
+        points = {
+            index: Vector(keypoints[index][0], keypoints[index][1])
+            for index in MOVING_POINTS
+            if keypoints[index][2] > MIN_CONFIDENCE
+        }
+        previous, self._previous_points = self._previous_points, points
+        common = [index for index in points if index in (previous or {})]
+        if not common:
+            return
+        moves = [(points[i] - previous[i]).length() / self._unit for i in common]
+        useful = [max(move - STILL_NOISE, 0.0) for move in moves]
+        # A single arm is enough: the largest moves count more
+        useful.sort(reverse=True)
+        largest = useful[:3]
+        self._target_movement = sum(largest) / len(largest) / interval
 
     def _see_lean(self) -> None:
         lean = getattr(self.body_control, "current_lean", None)

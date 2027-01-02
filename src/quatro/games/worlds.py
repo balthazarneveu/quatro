@@ -33,6 +33,12 @@ WORLDS = {
     "frog": World("frog", "FrogScene", (130, 230, 100), True),
     "fireflies": World("fireflies", "FirefliesScene", (255, 240, 120), False),
     "rocket": World("rocket", "RocketScene", (110, 130, 255), False),
+    "plane": World("plane", "PlaneScene", (120, 200, 255), True),
+    "bird": World("bird", "BirdScene", (255, 190, 120), True),
+    "scooter": World("scooter", "ScooterScene", (255, 110, 170), False),
+    "express": World("express", "ExpressScene", (255, 90, 80), True),
+    "statue": World("statue", "StatueScene", (255, 220, 60), True),
+    "guitar": World("guitar", "GuitarScene", (210, 100, 255), True),
 }
 
 

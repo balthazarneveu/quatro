@@ -33,6 +33,27 @@ def player():
     return player
 
 
+@pytest.mark.parametrize("bank", [-1, 0, 1])
+def test_plane(player, bank):
+    assert player.motion.spread < 0.1
+    player.body.fly(bank)
+    player.wait(1.5)
+    assert player.motion.spread > 0.9
+    assert player.motion.bank == pytest.approx(0.9 * bank, abs=0.12)
+    player.body.hands = DOWN
+    player.wait(1.5)
+    assert player.motion.spread < 0.1 and abs(player.motion.bank) < 0.1
+
+
+def test_statue(player):
+    assert player.motion.movement < 0.05
+    player.wait(2, lambda time: player.body.flap(time))
+    assert player.motion.movement > 1
+    player.body.hands = UP
+    player.wait(0.9)
+    assert player.motion.movement < 0.1
+
+
 def test_standing_still(player):
     motion = player.motion
     assert motion.visible and motion.hands_visible

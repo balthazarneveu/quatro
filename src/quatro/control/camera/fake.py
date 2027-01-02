@@ -45,6 +45,12 @@ class FakeBody:
         x = 0.8 + 0.7 * math.sqrt(max(0.0, 1 - y * y))
         self.hands = ((-x, y), (x, y))
 
+    def fly(self, bank: float, angle: float = 27.0) -> None:
+        """Straight arms, like a plane. bank: -1 to 1, 1 = the right hand is down"""
+        turn = math.radians(angle * bank)
+        x, y = 1.6 * math.cos(turn), 1.6 * math.sin(turn)
+        self.hands = ((-x, -y), (x, y))
+
     def step(self, dt: float) -> None:
         self.elapsed += dt
         if self.visible and self.elapsed >= POSE_INTERVAL:

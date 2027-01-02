@@ -21,6 +21,9 @@ ARMS_UP = "arms_up"
 CROUCH_JUMP = "crouch_jump"
 CROUCH = "crouch"
 SWIM = "swim"
+PLANE = "plane"  # Straight arms on the sides, to turn
+STATUE = "statue"  # Dance, then freeze
+LEFT_RIGHT = "left_right"  # Raise one arm, then the other one
 TOUCH = "touch"  # Move the hands over the things
 
 SIZE = 300  # Of the drawings, in pixels
@@ -302,7 +305,51 @@ def _draw_touch(drawing: _Drawing, phase: float) -> None:
         drawing.circle(*_hand_position(arms, side, 150, 138), 18, HANDS)
 
 
+def _draw_plane(drawing: _Drawing, phase: float) -> None:
+    bank = 24 * math.sin(2 * math.pi * phase)
+    drawing_arms = _arms(90 + bank, 90 - bank)
+    drawing.figure(150, 122, drawing_arms)
+    for side in (0, 1):
+        drawing.circle(*_hand_position(drawing_arms, side, 150, 122), 18, HANDS)
+
+
+def _draw_statue(drawing: _Drawing, phase: float) -> None:
+    """Moves with the music, then does not move at all"""
+    dancing = phase < 0.55
+    time = phase if dancing else 0.0
+    swing = math.sin(2 * math.pi * time / 0.275)
+    left, right = 105 + 45 * swing, 105 - 45 * swing
+    if not dancing:
+        left, right = 150, 60
+    arms = _arms(left, right)
+    drawing.figure(150, 130, arms)
+    for side in (0, 1):
+        color = HANDS if dancing else (150, 220, 255)
+        drawing.circle(*_hand_position(arms, side, 150, 130), 18, color)
+    if dancing:  # Notes
+        for x, y in ((52, 226 - 10 * swing), (238, 222 + 10 * swing)):
+            drawing.circle(x, y, 11, ACCENT)
+            drawing.line([(x + 9, y), (x + 9, y - 40), (x + 24, y - 30)], ACCENT, 6)
+    else:  # Pause
+        for x in (222, 246):
+            drawing.line([(x, 196), (x, 236)], (255, 110, 110), 13)
+
+
+def _draw_left_right(drawing: _Drawing, phase: float) -> None:
+    swing = math.sin(2 * math.pi * phase)
+    arms = _arms(20 + 145 * _ease(-swing * 1.6), 20 + 145 * _ease(swing * 1.6))
+    drawing.figure(150, 138, arms)
+    for side in (0, 1):
+        up = (swing if side else -swing) > 0.3
+        color = ((255, 110, 150), (90, 200, 255))[side] if up else HANDS
+        size = 24 if up else 18
+        drawing.circle(*_hand_position(arms, side, 150, 138), size, color)
+
+
 _DRAWINGS = {
+    PLANE: _draw_plane,
+    STATUE: _draw_statue,
+    LEFT_RIGHT: _draw_left_right,
     MOVE_SIDE: _draw_move_side,
     FLAP: _draw_flap,
     ARMS_UP: _draw_arms_up,
