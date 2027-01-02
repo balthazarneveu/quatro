@@ -143,6 +143,8 @@ MUSICS = tuple(
         "elephant",
         "camel",
         "zebra",
+        "sphinx",
+        "raft",
         "portal",
         "finale",
     )
