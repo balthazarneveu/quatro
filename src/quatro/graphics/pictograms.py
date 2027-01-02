@@ -23,6 +23,7 @@ CROUCH = "crouch"
 SWIM = "swim"
 PLANE = "plane"  # Straight arms on the sides, to turn
 STATUE = "statue"  # Dance, then freeze
+RUN = "run"  # On the spot
 LEFT_RIGHT = "left_right"  # Raise one arm, then the other one
 TOUCH = "touch"  # Move the hands over the things
 
@@ -337,6 +338,17 @@ def _draw_statue(drawing: _Drawing, phase: float) -> None:
             drawing.line([(x, 196), (x, 236)], (255, 110, 110), 13)
 
 
+def _draw_run(drawing: _Drawing, phase: float) -> None:
+    """On the spot: one knee, then the other one"""
+    swing = math.sin(2 * math.pi * phase * 4)
+    arms = _arms(50 + 30 * swing, 50 - 30 * swing)
+    y = 124 - 12 * abs(swing)
+    drawing.figure(150, y, arms, lifted=int(swing > 0))
+    for side in (0, 1):
+        drawing.circle(*_hand_position(arms, side, 150, y), 18, HANDS)
+    drawing.line([(96, 274), (204, 274)], ACCENT, 9)  # Ground
+
+
 def _draw_left_right(drawing: _Drawing, phase: float) -> None:
     swing = math.sin(2 * math.pi * phase)
     arms = _arms(20 + 145 * _ease(-swing * 1.6), 20 + 145 * _ease(swing * 1.6))
@@ -351,6 +363,7 @@ def _draw_left_right(drawing: _Drawing, phase: float) -> None:
 _DRAWINGS = {
     PLANE: _draw_plane,
     STATUE: _draw_statue,
+    RUN: _draw_run,
     LEFT_RIGHT: _draw_left_right,
     MOVE_SIDE: _draw_move_side,
     FLAP: _draw_flap,

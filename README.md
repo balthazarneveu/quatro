@@ -31,7 +31,10 @@ Move in front of the camera (Raspberry Pi AI camera or webcam), or use the arrow
   lanes, jump), 🗿 `statue` (run on the spot, and freeze in a cool pose when the music stops), 🎸 `guitar` (raise the left or the right arm
   in rhythm), 🎪 `tightrope` (keep the balance), 🎻 `orchestra` (conduct it with both hands), 🕺 `dance` (copy the moves),
   ❄️ `snow` (slice the snowflakes), 🐈 `roofs` (raise the arms to leap from roof to roof), 🦁 `savanna` (move, leap, and roar
-  with open arms: the rain and the animals come back).
+  with open arms: the rain and the animals come back),
+  🏄 `surf` (lean on the giant wave), 🦕 `dino` (run on the spot through the jungle), 🌲 `giant` (a gentle giant moves like you
+  and helps a tiny town), 🍕 `pizza` (one or two cooks), 🌦️ `weather` (each gesture changes the sky), 🎨 `paint` (one or two
+  painters: what is painted comes alive).
 
 Add a world: see `src/quatro/games/world_scene.py`, `src/quatro/games/worlds.py` and `script/preview_scene.py`.
 After a change, `python script/prepare_worlds.py` paints the largest landscapes in advance: they open faster.
