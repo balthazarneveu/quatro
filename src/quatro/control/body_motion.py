@@ -40,6 +40,13 @@ FULL_BANK = 30.0  # degrees, of the line between the hands
 SPREAD_START, SPREAD_END = 1.5, 2.5  # Distance between the hands
 MOVING_POINTS = (0, *range(5, 11))  # Nose, shoulders, elbows, wrists
 MIN_CONFIDENCE = 0.4
+HIPS, KNEES, ANKLES = (11, 12), (13, 14), (15, 16)
+MIN_BOUNCE, FULL_BOUNCE = 0.06, 0.13  # Of the shoulders of somebody who runs, or...
+FULL_STEPS = 3.0  # ... speed of a knee relative to the other one
+BOUNCE_POSES = 7  # Less than a second
+RUN_RISE, RUN_FALL = 0.3, 0.6  # seconds
+LIFTED = 0.35  # Height of a foot (or of a knee) above the other one
+LEG_MEMORY = 0.5  # seconds
 STILL_NOISE = 0.05  # Move of a point between two images when nobody moves
 
 
@@ -59,6 +66,9 @@ class BodyMotion:
     bank: -1 to 1, tilt of the line between the hands: 1 = the right hand is down. Smooth.
         Keeps its value while a hand is lost, 0 when the arms are not spread
     movement: speed of the whole upper body, in shoulders per second. 0 = statue
+    running: 0 to 1, running on the spot: the body bounces, and the knees when visible
+    lifted: leg in the air, LEFT or RIGHT on the screen. None if both feet are on the
+        ground, or if the legs are out of the image
     """
 
     def __init__(self, body_control=None):
@@ -88,6 +98,11 @@ class BodyMotion:
         self._target_bank = self._target_movement = 0.0
         self._bank_follower = SmoothFollower()
         self._previous_points = None
+        self.running = self._target_running = 0.0
+        self.lifted: Optional[int] = None
+        self._leg_age = LEG_MEMORY
+        self._heights = deque(maxlen=BOUNCE_POSES)
+        self._previous_step: Optional[float] = None
 
     @property
     def visible(self) -> bool:
@@ -137,7 +152,11 @@ class BodyMotion:
                 self.age = 0.0
         if self.age > MAX_POSE_INTERVAL:
             self._speeds = [0.0, 0.0]
-            self._target_movement = 0.0
+            self._target_movement = self._target_running = 0.0
+        self._leg_age += dt
+        if self._leg_age > LEG_MEMORY:
+            self.lifted = None
+        running = self._target_running
         if self.body_control is not None and not self.hands_visible:
             self._target_spread = self._target_bank = 0.0
         bank, movement = self._target_bank, self._target_movement
@@ -157,7 +176,7 @@ class BodyMotion:
                 self._hand_ages = [0.0, 0.0]
                 self._jump()
             if keys[pygame.K_SPACE]:
-                movement = 2.0
+                movement, running = 2.0, 1.0
                 speeds, self.age = [FULL_SPEED, FULL_SPEED], 0.0
                 self._key_flap += dt
                 if self._key_flap > 0.45:
@@ -168,6 +187,8 @@ class BodyMotion:
         self.bank = self._bank_follower.update(self.bank, bank, dt)
         self.spread += (self._target_spread - self.spread) * min(1.0, dt / 0.2)
         self.movement += (movement - self.movement) * min(1.0, dt / 0.1)
+        delay = RUN_RISE if running > self.running else RUN_FALL
+        self.running += (running - self.running) * min(1.0, dt / delay)
         self.crouch += (crouch - self.crouch) * min(1.0, dt / 0.12)
         for index, speed in enumerate(speeds):
             energy = min(speed / FULL_SPEED, 1.3)
@@ -196,6 +217,7 @@ class BodyMotion:
         self._see_hands(keypoints, center, interval)
         self._see_wings()
         self._see_movement(keypoints, interval)
+        self._see_legs(keypoints, center.y, interval)
 
     def _see_wings(self) -> None:
         left, right = self.hands
@@ -228,6 +250,40 @@ class BodyMotion:
         useful.sort(reverse=True)
         largest = useful[:3]
         self._target_movement = sum(largest) / len(largest) / interval
+
+    def _see_legs(self, keypoints, height: float, interval: float) -> None:
+        """Running and standing on one leg. Without the legs: only the bounces"""
+        bounce = self._measure_bounce(height)
+        steps = []
+        for left, right in (ANKLES, KNEES):
+            if min(keypoints[left][2], keypoints[right][2]) > MIN_CONFIDENCE:
+                # y goes down: positive when the left one is higher
+                steps.append((keypoints[right][1] - keypoints[left][1]) / self._unit)
+        step = max(steps, key=abs) if steps else None
+        previous, self._previous_step = self._previous_step, step
+        if step is not None:
+            self._leg_age = 0.0
+            self.lifted = None
+            if abs(step) > LIFTED:
+                self.lifted = LEFT if step > 0 else RIGHT
+            if previous is not None:
+                move = max(abs(step - previous) - 2 * STILL_NOISE, 0.0)
+                bounce = max(bounce, move / interval / FULL_STEPS)
+        self._target_running = min(bounce, 1.0)
+
+    def _measure_bounce(self, height: float) -> float:
+        """Up and down again and again: crouching once is not running"""
+        if self.age > LOST_PLAYER_DELAY:
+            self._heights.clear()
+        self._heights.append(height / self._unit)
+        heights = list(self._heights)
+        moves = [b - a for a, b in zip(heights, heights[1:])]
+        moves = [move for move in moves if abs(move) > 0.02]
+        turns = sum(a * b < 0 for a, b in zip(moves, moves[1:]))
+        if turns < 2:
+            return 0.0
+        size = max(heights) - min(heights)
+        return max(size - MIN_BOUNCE, 0.0) / (FULL_BOUNCE - MIN_BOUNCE)
 
     def _see_lean(self) -> None:
         lean = getattr(self.body_control, "current_lean", None)

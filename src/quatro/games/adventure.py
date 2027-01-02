@@ -27,13 +27,9 @@ from quatro.graphics.pictograms import TOUCH, WHERE, draw_pictogram
 from quatro.graphics.tunnel import LIGHT, Companion, Iris, Tunnel, rainbow
 from quatro.sound.assets.sound_assets import ASSET_FOLDER
 from quatro.sound.music import MusicPlayer
-from quatro.sound.sound import (
-    play_sound,
-    preload_sounds,
-    stop_all_sounds,
-    toggle_audio,
-)
+from quatro.sound.sound import play_sound, preload_sounds, stop_all_sounds, toggle_audio
 from quatro.sound.voice import voice
+from quatro.system import disk_cache
 from quatro.system.window import init_screen
 
 PICTURES = ASSET_FOLDER / "sprites" / "worlds"  # See script/create_world_pictures.py
@@ -579,6 +575,7 @@ def launch_adventure(
     screen = init_screen(resolution)
     toggle_audio(audio)
     voice.reset("music_portal")
+    disk_cache.saving = True
     camera = create_camera_controller if WEBCAM in controller else None
     interval = sys.getswitchinterval()
     sys.setswitchinterval(0.001)  # Smooth animations while loading

@@ -3,12 +3,13 @@
 import math
 import random
 from functools import lru_cache
-from typing import List, Sequence
+from typing import List, Optional, Sequence
 
 import pygame
 
 from quatro.control.body_motion import LEFT, RIGHT
 from quatro.control.camera.fake import FakeBody
+from quatro.control.pose_style import get_level, measure_style
 from quatro.games.statue_world import (
     CALM_DURATION,
     COUNT,
@@ -18,6 +19,7 @@ from quatro.games.statue_world import (
     NUM_BEATS,
     REWARD,
     TEMPO,
+    TOP,
     StatueGame,
 )
 from quatro.games.world_scene import WorldScene
@@ -41,6 +43,7 @@ from quatro.graphics.animation.statue_sprites import (
     depth_scale,
     path_center,
 )
+from quatro.graphics.animation.unicorn_sprites import create_star
 from quatro.graphics.pictograms import STATUE
 from quatro.graphics.sparkles import Sparkles
 from quatro.sound.music_clock import MusicClock
@@ -61,6 +64,8 @@ FIRST_GUESTS, PARTY_GUESTS = 2, 6  # At the beginning, and at least at the end
 # Around the player: distance to the path relative to its width, then to the bottom
 SLOTS = ((-1.75, 20), (1.75, 30), (-2.3, -75), (2.3, -70), (-1.2, 96), (1.25, 104))
 SLOTS += ((-1.35, -130), (1.4, -128), (0.05, 130), (-2.5, 80), (2.5, 90), (0.0, -150))
+ALIVE, MARBLE, GOLDEN = range(3)  # Materials of the kitten
+STEPS_PER_BEAT = 2.5  # Of somebody who runs
 GOLD = ((255, 236, 130), (255, 200, 70), (255, 255, 255))
 
 
@@ -153,6 +158,9 @@ class StatueScene(WorldScene):
         self.lantern_age = 1.0
         self.lion_turn = 0.0  # 0 = back, 1 = looks at the player
         self.laugh_time = 0.0
+        self.hop_forward = 10.0  # Seconds since the last leap
+        self.pose_stars: List[float] = []  # Ages of the stars of this pose
+        self.lifted = None  # Foot of the kitten
         self.hop_back = 0.0  # Seconds since the player has been seen
         self.bored = 0.0
         self.butterfly = Vector(-80, 500)
@@ -189,13 +197,15 @@ class StatueScene(WorldScene):
                 image = sprites.create_dancer(name, look, arms)
                 self.dancers[name, pose, False] = image
                 self.dancers[name, pose, True] = sprites.petrify(image, MOONLIGHT)
-        self.kitten = {}  # [look, stone]
+        self.kitten = {}  # [look, material, foot in the air]
         for look in (BACK, LAUGH):
-            image = sprites.create_dancer(KITTEN, look)
-            self.kitten[look, False] = image
-            self.kitten[look, True] = sprites.petrify(image)
+            for lifted in (None, LEFT, RIGHT):
+                image = sprites.create_dancer(KITTEN, look, lifted=lifted)
+                self.kitten[look, ALIVE, lifted] = image
+                self.kitten[look, MARBLE, lifted] = sprites.petrify(image)
+                self.kitten[look, GOLDEN, lifted] = sprites.gild(image)
         arm = sprites.create_arm()
-        self.arm_images = (arm, sprites.petrify(arm))
+        self.arm_images = (arm, sprites.petrify(arm), sprites.gild(arm))
         scale = LION_SCALE * zoom
         self.lions = {}
         for look, arms in ((BACK, DOWN), (WATCH, DOWN), (LAUGH, DOWN), (LAUGH, UP)):
@@ -232,6 +242,11 @@ class StatueScene(WorldScene):
         self.gramophones = [
             finish(image, 0.52 * zoom)
             for image in (gramophone, sprites.freeze(gramophone))
+        ]
+        self.star_images = [
+            pygame.transform.smoothscale(star, (size, size))
+            for star in (create_star(),)
+            for size in (max(2, round(8 * step * zoom)) for step in range(1, 14))
         ]
         self.butterflies = [
             finish(create_friend(FRIEND_COLORS[2], opening), 0.34 * zoom)
@@ -282,13 +297,20 @@ class StatueScene(WorldScene):
     def light_level(self) -> int:
         game = self.game
         last = sprites.NUM_LEVELS - 1
-        return min(round(last * game.round / game.num_rounds), last)
+        progress = max(game.round / game.num_rounds, game.position / TOP)
+        return min(round(last * progress), last)
 
     def play(self, dt: float, playing: bool) -> None:
         game = self.game
         self.clock.update(dt)
         movement = self.motion.movement
-        for name, _ in game.update(dt, playing, movement, self.clock.beat):
+        running = self.motion.running
+        style = get_level(measure_style(self.motion))
+        beat = self.clock.beat
+        events = game.update(dt, playing, movement, beat, running, style)
+        self.lifted = self._find_lifted()
+        self.pose_stars = [age + dt for age in self.pose_stars]
+        for name, _ in events:
             getattr(self, f"_on_{name}")()  # _on_counted, _on_stopped...
         self.clock.hold(game.silent and not self.over)
         self._move_arms(dt)
@@ -303,6 +325,7 @@ class StatueScene(WorldScene):
         self.lion_turn = min(max(self.lion_turn + change, 0.0), 1.0)
         self.laugh_time -= dt
         self.hop_back += dt
+        self.hop_forward += dt
         self.lantern_age += dt
         self.bloom_age += dt
         dancing = game.phase != DANCE or game.lively > 0.2
@@ -312,6 +335,14 @@ class StatueScene(WorldScene):
             self.show_hint()
         if game.finished:
             self.win(3)
+
+    def _find_lifted(self) -> Optional[int]:
+        """Foot of the kitten in the air: runs, or stands like the player"""
+        if self.game.silent:
+            return self.motion.lifted
+        if self.game.running > 0.3:
+            return int(STEPS_PER_BEAT * self.clock.beat) % 2
+        return None
 
     def win(self, stars: int = 3) -> None:
         self.clock.release()  # The music never stays silent
@@ -337,15 +368,33 @@ class StatueScene(WorldScene):
 
     def _on_moved(self) -> None:
         """The lion giggles"""
+        self.pose_stars = []
         self.hop_back = 0.0
         self.laugh_time = 1.3
         play_sound("boing")
+
+    def _on_styled(self) -> None:
+        """The marble becomes gold, with one or two stars"""
+        while len(self.pose_stars) < self.game.style:
+            self.pose_stars.append(-0.16 * len(self.pose_stars))
+        play_sound("shimmer_win")
+        position = (self._feet() - (0, 110)) * self.zoom
+        for _ in range(12 * self.game.style):
+            self.sparkles.add(*position, 420)
 
     def _on_rewarded(self) -> None:
         play_sound("magic")
         self.laugh_time = 10.0
         self._invite()
         self._bloom(12)
+        if self.game.style:  # Leaps forward
+            self.hop_forward = 0.0
+            zoom = self.zoom
+            for _ in range(self.game.style):
+                x, y = random.uniform(120, 600), random.uniform(150, 380)
+                self.particles.burst(
+                    (x * zoom, y * zoom), GOLD, 20, 340 * zoom, 9 * zoom, 1.1
+                )
         position = (self._feet() - (0, 90)) * self.zoom
         for _ in range(26):
             self.sparkles.add(*position, 420)
@@ -361,6 +410,7 @@ class StatueScene(WorldScene):
                     garden.blit(image, place)
         self.blooming = []
         self.laugh_time = 0.0
+        self.pose_stars = []
         self.wave.start(self.gardens[False][self.light_level], False)
         self._welcome()
         play_sound("pop")
@@ -584,26 +634,53 @@ class StatueScene(WorldScene):
         else:
             beat = self.clock.beat
             x += 12 * scale * game.lively * math.sin(math.pi * beat)
-            y -= 26 * scale * game.lively * abs(math.sin(math.pi * beat))
+            bounce = abs(math.sin(math.pi * beat))
+            if game.running > 0.3:  # Smaller steps, but faster
+                bounce = abs(math.sin(math.pi * STEPS_PER_BEAT * beat))
+            y -= 26 * scale * max(game.lively, game.running) * bounce
         if self.hop_back < 0.35:  # Oops
             y -= 46 * scale * math.sin(math.pi * self.hop_back / 0.35)
+        if self.hop_forward < 0.5:
+            y -= 120 * scale * math.sin(math.pi * self.hop_forward / 0.5)
         self._draw_shadow(x, feet.y, scale)
         happy = game.phase == FINALE or game.phase == REWARD and not game.seen
         look = LAUGH if happy else BACK
         level = self._level(scale)
-        place = self._blit_dancer(resize(self.kitten[look, False], level), x, y, scale)
+        image = self.kitten[look, ALIVE, self.lifted]
+        place = self._blit_dancer(resize(image, level), x, y, scale)
         if game.stone > 0.02:  # From the feet to the ears
             top = place.bottom - round(place.height * game.stone)
             self.screen.set_clip(place.left, top, place.width, place.height)
-            self.screen.blit(resize(self.kitten[look, True], level), place)
+            image = self.kitten[look, self.material, self.lifted]
+            self.screen.blit(resize(image, level), place)
             self.screen.set_clip(None)
         self._draw_arms(Vector(place.center), scale)
         if game.phase == FREEZE:
             self._draw_ring(Vector(place.center), scale)
+        self._draw_stars(Vector(place.midtop), scale)
+
+    @property
+    def material(self) -> int:
+        return GOLDEN if self.game.style else MARBLE
+
+    def _draw_stars(self, top: Vector, scale: float) -> None:
+        """Above the head of a cool statue, next to the butterfly"""
+        for index, age in enumerate(self.pose_stars):
+            if age <= 0:
+                continue
+            size = smooth_step(age / 0.2) + 0.5 * math.sin(
+                math.pi * min(age / 0.4, 1.0)
+            )
+            step = min(max(round(8 * size), 1), len(self.star_images))
+            image = self.star_images[step - 1]
+            side = (-1, 1)[index]
+            x = side * (64 + 50 * scale) * self.zoom
+            y = (4 * math.sin(4 * self.time + index) - 6) * self.zoom
+            self.screen.blit(image, image.get_rect(center=top + (x, y)))
 
     def _draw_arms(self, center: Vector, scale: float) -> None:
         zoom = scale * self.zoom
-        image = self.arm_images[self.game.stone > 0.5]
+        image = self.arm_images[self.material if self.game.stone > 0.5 else ALIVE]
         for side, sign in ((LEFT, -1), (RIGHT, 1)):
             x, y = sprites.SHOULDER
             shoulder = center + Vector(sign * x, y + 14) * zoom
@@ -662,10 +739,11 @@ class StatueScene(WorldScene):
     # ------------------------------------------------------------- autopilot
 
     def autopilot(self, body: FakeBody) -> None:
-        body.side = 0.0
+        body.side, body.legs = 0.0, True
         if self.game.phase in (FREEZE, REWARD):
+            body.jump = 0.0
+            # Not always as cool
+            body.lifted = [0.0, 0.0 if self.game.round % 3 == 1 else 0.8]
             body.hands = ((-0.9, -1.2), (1.5, -0.1))
             return
-        beat = self.time * TEMPO / 60
-        left, right = math.sin(math.pi * beat / 2), math.cos(math.pi * beat / 2)
-        body.hands = ((-1.2, -0.3 + left), (1.2, -0.3 + right))
+        body.run(self.time)

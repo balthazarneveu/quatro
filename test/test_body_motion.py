@@ -4,6 +4,7 @@ import pytest
 
 from quatro.control.body_motion import LEFT, RIGHT, BodyMotion
 from quatro.control.camera.fake import DOWN, UP, WIDE, FakeBody
+from quatro.control.pose_style import COOL, SUPER_COOL, get_level, measure_style
 
 DT = 1 / 60
 
@@ -52,6 +53,62 @@ def test_statue(player):
     player.body.hands = UP
     player.wait(0.9)
     assert player.motion.movement < 0.1
+
+
+@pytest.mark.parametrize("legs", [True, False])
+@pytest.mark.parametrize("period", [0.45, 0.62, 0.8])
+def test_running(player, legs, period):
+    """On the spot, even when the legs are out of the image"""
+    player.body.legs = legs
+    player.wait(0.5)
+    assert player.motion.running < 0.05
+    player.wait(3, lambda time: player.body.run(time, period))
+    assert player.motion.running > (0.6 if legs else 0.35)
+    player.body.stop()
+    player.wait(2)
+    assert player.motion.running < 0.1
+
+
+def test_arms_alone_are_not_running(player):
+    player.body.legs = True
+    player.wait(3, lambda time: player.body.flap(time))
+    assert player.motion.running < 0.1
+
+
+def test_one_leg(player):
+    player.body.legs = True
+    player.wait(0.5)
+    assert player.motion.lifted is None
+    for side in (LEFT, RIGHT):
+        player.body.lifted = [0.0, 0.0]
+        player.body.lifted[side] = 0.6
+        player.wait(0.5)
+        assert player.motion.lifted == side
+    player.body.legs = False
+    player.wait(1)
+    assert player.motion.lifted is None
+
+
+def test_style(player):
+    """Resting is not cool"""
+
+    def level():
+        player.wait(0.8)
+        return get_level(measure_style(player.motion))
+
+    assert level() == 0
+    player.body.hands = UP
+    assert level() == COOL
+    player.body.hands = ((-0.9, -1.3), (1.5, 0.3))
+    assert level() == SUPER_COOL
+    player.body.hands, player.body.legs = DOWN, True
+    player.body.lifted = [0.0, 0.7]
+    assert level() == COOL
+    player.body.hands = WIDE
+    assert level() == SUPER_COOL
+    player.body.hands = (None, None)
+    player.body.legs = False
+    assert level() == 0
 
 
 def test_standing_still(player):

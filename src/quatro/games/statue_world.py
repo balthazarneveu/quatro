@@ -17,24 +17,29 @@ COUNTED = "counted"  # One more light: the music is going to stop
 STOPPED = "stopped"  # The watcher looks
 CALM = "calm"  # A butterfly has landed
 MOVED = "moved"  # Seen by the watcher
-REWARDED = "rewarded"
+STYLED = "styled"  # Cool pose! With its level
+REWARDED = "rewarded"  # With the level of the pose
 GO_ON = "go_on"  # Music!
 ARRIVED = "arrived"  # Everybody is at the top
 Event = Tuple[str, int]
 
 NUM_COUNTS = 3  # One beat each
-MIN_DANCE, MAX_DANCE = 5.0, 9.0  # seconds, including the three beats
-MIN_FREEZE, MAX_FREEZE = 2.5, 3.2
+MIN_DANCE, MAX_DANCE = 3.5, 7.0  # seconds, including the three beats
+MIN_FREEZE, MAX_FREEZE = 2.4, 3.0
 REWARD_DURATION = 0.8  # The music is still stopped
-ROUND_DURATION = 10.8  # Usually
+ROUND_DURATION = 8.8  # Usually
 FINALE_DURATION = 6.0
 GRACE = 0.9  # seconds. To stop moving: the camera is also a bit late
 STILL = 1.1  # Largest movement of a statue, in shoulders per second
-HELP = 0.5  # More tolerance each time the player is seen
+HELP = 0.35  # More tolerance each time the player is seen
 MAX_WOBBLE = 0.45  # seconds of movement
+STYLE_DELAY = 0.45  # seconds without moving before the pose is judged
 CALM_DURATION = 1.1  # seconds without moving before the butterfly lands
-DANCING = 1.0  # Movement giving the full speed
-SLOW_STEP = 0.45  # Speed of a player who does not dance
+DANCING = 1.0  # Movement of somebody who really dances
+# Speeds. 1 = the whole path in all the rounds
+SLOW_STEP, DANCE_STEP, RUN_STEP = 0.45, 1.05, 1.7
+LEAPS = (0.0, 0.02, 0.04)  # Part of the way, for each level of the pose
+TOP = 0.9  # Then the party begins
 STEP_BACK = 0.022  # Part of the way
 
 
@@ -55,9 +60,11 @@ class StatueGame:
     """
     position: on the path, from 0 to 1. Smooth
     lively: 0 to 1, how much the player dances. Smooth
+    running: 0 to 1, how much the player runs. Smooth
     shaking: 0 to 1 (or more), how much a statue moves, 1 is too much
     stone: 0 to 1, how much the player has become a statue
     friends: number of guests following the player
+    style: level of the pose of the statue, 0 = resting. Only increases in a round
     """
 
     def __init__(self, duration: float):
@@ -67,7 +74,8 @@ class StatueGame:
         self.phase_time = 0.0
         self.count = 0  # Lights switched on
         self.position = self._target = 0.0
-        self.lively = self.shaking = self.stone = 0.0
+        self.lively = self.running = self.shaking = self.stone = 0.0
+        self.style = 0
         self.calm_time = self.wobble = 0.0
         self.tolerance = STILL
         self.seen = False  # In this round
@@ -90,12 +98,20 @@ class StatueGame:
         self.phase, self.phase_time = phase, 0.0
 
     def update(
-        self, dt: float, playing: bool, movement: float, beat: float
+        self,
+        dt: float,
+        playing: bool,
+        movement: float,
+        beat: float,
+        running: float = 0.0,
+        style: int = 0,
     ) -> List[Event]:
         """
         Args:
             movement: of the player, 0 = statue, more than 1 = dancing
             beat: position in the music
+            running: 0 to 1
+            style: level of the current pose, see pose_style.py
         """
         self.events = []
         new_beat = math.floor(beat) != self._beat
@@ -103,6 +119,9 @@ class StatueGame:
         dancing = playing and not self.silent
         target = min(movement / DANCING, 1.0) if dancing else 0.0
         self.lively += (target - self.lively) * min(1.0, dt / 0.25)
+        target = running if dancing else 0.0
+        self.running += (target - self.running) * min(1.0, dt / 0.2)
+        self._pose = style
         if self.phase == FINALE:
             self._update_finale(dt)
         elif playing:
@@ -117,11 +136,12 @@ class StatueGame:
         return self.events
 
     def _walk(self, dt: float) -> None:
-        """The whole path in all the rounds. Those who do not dance are a bit late"""
+        """Those who run arrive early. The others also arrive, in the last round"""
         duration = self.rounds[self.round][0]
-        speed = 0.9 / self.num_rounds / duration
-        speed *= SLOW_STEP + (1 - SLOW_STEP) * self.lively
-        self._target = min(self._target + speed * dt, 0.9)
+        speed = SLOW_STEP + (DANCE_STEP - SLOW_STEP) * self.lively
+        speed += (RUN_STEP - speed) * self.running
+        speed *= TOP / self.num_rounds / duration
+        self._target = min(self._target + speed * dt, TOP)
 
     def _update_dance(self, dt: float, movement: float, new_beat: bool) -> None:
         self._walk(dt)
@@ -143,6 +163,7 @@ class StatueGame:
         self._enter(FREEZE)
         self.calm_time = self.wobble = self.shaking = 0.0
         self.seen = False
+        self.style = 0
         self.events.append((STOPPED, self.round))
 
     def _update_freeze(self, dt: float, movement: float, new_beat: bool) -> None:
@@ -157,6 +178,10 @@ class StatueGame:
             self.stone = min(1.0, self.stone + dt / (duration - GRACE - 0.3))
             if self.calm_time >= CALM_DURATION and not was_calm:
                 self.events.append((CALM, self.round))
+            # Once calm, otherwise the last move of the dance would count
+            if self.calm_time > STYLE_DELAY and self._pose > self.style:
+                self.style = self._pose
+                self.events.append((STYLED, self.style))
         else:
             self.calm_time = 0.0
             self.stone = max(0.0, self.stone - 2.5 * dt)
@@ -180,7 +205,8 @@ class StatueGame:
         if not self.seen:
             self.statues += 1
             self.friends += 1
-            self.events.append((REWARDED, self.friends))
+            self._target = min(self._target + LEAPS[self.style], TOP)
+            self.events.append((REWARDED, self.style))
 
     def _update_reward(self, dt: float, movement: float, new_beat: bool) -> None:
         self.stone = max(0.0, self.stone - 2.5 * dt)
@@ -189,7 +215,7 @@ class StatueGame:
         self.round += 1
         self.count = 0
         self.events.append((GO_ON, self.round))
-        if self.round == self.num_rounds:
+        if self.round == self.num_rounds or self._target >= TOP:
             self._target = 1.0
             self._enter(FINALE)
         else:

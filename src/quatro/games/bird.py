@@ -40,6 +40,7 @@ from quatro.graphics.flight_view import Billboard, FlightView, fog_amount
 from quatro.graphics.pictograms import FLAP as FLAP_HINT
 from quatro.graphics.pictograms import PLANE
 from quatro.sound.sound import play_sound
+from quatro.system.disk_cache import cached, remember
 
 CAMERA_BACK, CAMERA_UP = 90.0, 50.0  # From the camera to the bird
 HORIZON = 0.335  # Relative to the height of the screen
@@ -105,11 +106,13 @@ class BirdScene(WorldScene):
 
     def load(self) -> None:
         self.stork = Stork(self.duration)
-        self.land = BirdLand(self.stork.course, self.zoom)
+        course, zoom = self.stork.course, self.zoom
+        name = f"BirdLand-{course.variant}-{course.length:.0f}-{zoom}"
+        self.land = cached(name, lambda: BirdLand(course, zoom))
         self.view = FlightView(self.screen, self.land.ground, self.land.sky)
         self.scale = self.view.focal / CAMERA_BACK
-        self._load_storks()
-        self._load_sprites()
+        remember(self, self._load_storks, zoom)
+        remember(self, self._load_sprites, zoom)
         self.friends: List[Friend] = []
         self.phases = [random.random() for _ in self.stork.friends]
         self.wings, self.wing_speed = 0.0, 0.0  # Height: -1 to 1

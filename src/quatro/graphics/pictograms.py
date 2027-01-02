@@ -63,9 +63,10 @@ class _Drawing:
         rect = rect.inflate(-side // 20, -side // 20)
         pygame.draw.rect(self.image, PANEL, rect, border_radius=side // 8)
 
-    def figure(self, x, y, arms, color=BODY, scale=0.78) -> None:
+    def figure(self, x, y, arms, color=BODY, scale=0.78, lifted=None) -> None:
         center = x * SMOOTHING, y * SMOOTHING
-        draw_figure(self.image, center, scale * SMOOTHING, arms, color)
+        size = scale * SMOOTHING
+        draw_figure(self.image, center, size, arms, color, lifted=lifted)
 
     def circle(self, x, y, radius, color) -> None:
         center = x * SMOOTHING, y * SMOOTHING
@@ -314,15 +315,16 @@ def _draw_plane(drawing: _Drawing, phase: float) -> None:
 
 
 def _draw_statue(drawing: _Drawing, phase: float) -> None:
-    """Moves with the music, then does not move at all"""
+    """Runs with the music, then does not move at all, on one leg"""
     dancing = phase < 0.55
     time = phase if dancing else 0.0
     swing = math.sin(2 * math.pi * time / 0.275)
-    left, right = 105 + 45 * swing, 105 - 45 * swing
+    left, right = 62 + 45 * swing, 62 - 45 * swing
     if not dancing:
         left, right = 150, 60
     arms = _arms(left, right)
-    drawing.figure(150, 130, arms)
+    lifted = int(swing > 0) if dancing else 1
+    drawing.figure(150, 130, arms, lifted=lifted)
     for side in (0, 1):
         color = HANDS if dancing else (150, 220, 255)
         drawing.circle(*_hand_position(arms, side, 150, 130), 18, color)

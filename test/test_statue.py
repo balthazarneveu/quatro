@@ -23,6 +23,7 @@ from quatro.games.statue_world import (
     NUM_COUNTS,
     REWARDED,
     STOPPED,
+    STYLED,
     TEMPO,
     StatueGame,
     create_rounds,
@@ -40,13 +41,14 @@ def seed():
     random.seed(0)
 
 
-def play_game(game, duration, movement, playing=True):
+def play_game(game, duration, movement, playing=True, running=0.0, style=0):
     """movement: function of the phase"""
     events = []
     for _ in range(round(duration / DT)):
         game.beat_time = getattr(game, "beat_time", 0.0) + DT
         beat = game.beat_time * TEMPO / 60
-        new = game.update(DT, playing, movement(game.phase), beat)
+        now = movement(game.phase)
+        new = game.update(DT, playing, now, beat, running, style)
         events += [name for name, _ in new]
     return events
 
@@ -59,7 +61,7 @@ def good(phase):
 def test_rounds(duration):
     for _ in range(20):
         rounds = create_rounds(duration)
-        assert len(rounds) == (5 if duration == 60 else 10)
+        assert len(rounds) == (6 if duration == 60 else 12)
         assert all(MIN_DANCE <= dance <= MAX_DANCE for dance, _ in rounds)
         assert all(MIN_FREEZE <= freeze <= MAX_FREEZE for _, freeze in rounds)
 
@@ -69,9 +71,35 @@ def test_good_player(duration):
     game = StatueGame(duration)
     events = play_game(game, duration + 4, good)
     assert game.finished and game.position > 0.98
-    assert events.count(STOPPED) == events.count(REWARDED) == game.num_rounds
-    assert events.count(COUNTED) == NUM_COUNTS * game.num_rounds
-    assert MOVED not in events
+    assert events.count(STOPPED) == events.count(REWARDED) == game.round
+    assert events.count(COUNTED) == NUM_COUNTS * game.round
+    assert MOVED not in events and STYLED not in events
+
+
+def get_duration(**options):
+    random.seed(1)
+    game = StatueGame(110)
+    duration = 0.0
+    events = []
+    while not game.finished:
+        events += play_game(game, DT, good, **options)
+        duration += DT
+    return duration, events
+
+
+def test_running_is_faster():
+    dancing, _ = get_duration()
+    running, _ = get_duration(running=1.0)
+    assert 40 < running < 0.7 * dancing
+
+
+def test_cool_poses():
+    """Leap forward, without any change for those who rest"""
+    dancing, events = get_duration()
+    cool, cool_events = get_duration(style=2)
+    assert STYLED not in events
+    assert cool_events.count(STYLED) == cool_events.count(REWARDED)
+    assert cool < 0.9 * dancing
 
 
 def test_player_who_never_stops():
@@ -135,8 +163,8 @@ def test_autopilot(short):
     scene, body = create_scene(short)
     play(scene, body, 130)
     assert scene.finished and scene.won
-    assert scene.game.statues == scene.game.num_rounds
-    assert scene.duration - 6 < scene.play_time < scene.duration + 4
+    assert scene.game.statues == scene.game.round >= 2
+    assert 0.35 * scene.duration < scene.play_time < 0.8 * scene.duration
     assert not scene.clock.held
 
 

@@ -36,12 +36,17 @@ def ease(ratio: float) -> float:
     return ratio * ratio * (3 - 2 * ratio)
 
 
+RIVERS = ((0.8, 2.1), (3.6, 5.2))  # Phases of the curves
+
+
 class Course:
     """Curves of the river"""
 
     def __init__(self, length: float):
         self.length = length
-        self.phases = random.uniform(0, 2 * math.pi), random.uniform(0, 2 * math.pi)
+        # Few rivers: their landscapes are kept on the disk
+        self.variant = random.randrange(len(RIVERS))
+        self.phases = RIVERS[self.variant]
 
     def x(self, z: float) -> float:
         fade = ease(z / 500) * ease((self.length - 80 - z) / 700)

@@ -39,6 +39,7 @@ from quatro.graphics.flight_view import Billboard, FlightView, fog_amount
 from quatro.graphics.pictograms import PLANE
 from quatro.graphics.sparkles import Sparkles
 from quatro.sound.sound import play_sound
+from quatro.system.disk_cache import cached, remember
 
 CAMERA_BACK, CAMERA_UP = 90.0, 56.0  # From the camera to the plane
 HORIZON = 0.335  # Relative to the height of the screen
@@ -141,11 +142,13 @@ class PlaneScene(WorldScene):
 
     def load(self) -> None:
         self.flight = Flight(self.duration)
-        self.land = PlaneLand(self.flight.length, self.zoom)
+        length, zoom = self.flight.length, self.zoom
+        name = f"PlaneLand-{length:.0f}-{zoom}"
+        self.land = cached(name, lambda: PlaneLand(length, zoom))
         self.view = FlightView(self.screen, self.land.ground, self.land.sky)
         self.scale = self.view.focal / CAMERA_BACK
-        self._load_planes()
-        self._load_sprites()
+        remember(self, self._load_planes, zoom)
+        remember(self, self._load_sprites, zoom)
         self.sparkles = Sparkles(self.zoom)
         self.trail: List[tuple] = []  # x, y, z, number of colors
         self.puff_time = 0.0

@@ -35,10 +35,12 @@ def draw_figure(
     arm_colors: Optional[Sequence] = None,
     profile: bool = False,
     grow: float = 0.0,
+    lifted: Optional[int] = None,
 ) -> None:
     """Simple character. The center is between the shoulders.
 
     Args:
+        lifted: leg in the air, 0 = left, 1 = right
         grow: Makes everything thicker
     """
     center = pygame.Vector2(center)
@@ -50,6 +52,8 @@ def draw_figure(
     half = 8 if profile else 20
     for side in (-1, 1):
         points = [place(side * half * 0.8, 90), place(side * half * 0.8, 176)]
+        if lifted is not None and (side > 0) == (lifted == 1):  # Bent knee
+            points[1:] = [place(side * 62, 112), place(side * 30, 150)]
         draw_limb(surface, points, color, (28 + thick) * scale)
     width, height = (2 * half + 36 + thick) * scale, (118 + thick) * scale
     body = pygame.Rect(0, 0, width, height)

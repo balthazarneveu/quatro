@@ -31,6 +31,8 @@ class FakeBody:
     def __init__(self):
         self.side = self.lean = self.crouch = self.jump = 0.0
         self.hands = DOWN
+        self.legs = False  # Out of the image, as it often happens
+        self.lifted = [0.0, 0.0]  # Height of the feet
         self.visible = True
         self.released = False
         self.last_keypoints: Optional[np.ndarray] = None
@@ -50,6 +52,16 @@ class FakeBody:
         turn = math.radians(angle * bank)
         x, y = 1.6 * math.cos(turn), 1.6 * math.sin(turn)
         self.hands = ((-x, -y), (x, y))
+
+    def run(self, time: float, period: float = 0.62) -> None:
+        """On the spot, with visible legs or not. period: of two steps"""
+        turn = math.sin(2 * math.pi * time / period)
+        self.jump = 0.14 * abs(turn)
+        self.lifted = [max(0.0, 0.7 * turn), max(0.0, -0.7 * turn)]
+        self.hands = ((-0.6, 0.6 - 0.4 * turn), (0.6, 0.6 + 0.4 * turn))
+
+    def stop(self) -> None:
+        self.jump, self.lifted, self.hands = 0.0, [0.0, 0.0], DOWN
 
     def step(self, dt: float) -> None:
         self.elapsed += dt
@@ -86,8 +98,9 @@ class FakeBody:
             put(3 + side, sign * 0.32, -0.8)
             put(5 + side, sign * 0.5, 0)
             put(11 + side, sign * 0.35, 1.5)
-            put(13 + side, sign * 0.35, 2.3, 0.1)
-            put(15 + side, sign * 0.35, 3.0, 0.1)
+            sure = 0.9 if self.legs else 0.1
+            put(13 + side, sign * 0.35, 2.3 - 0.6 * self.lifted[side], sure)
+            put(15 + side, sign * 0.35, 3.0 - self.lifted[side], sure)
             hand = self.hands[side]
             if hand is None:
                 continue

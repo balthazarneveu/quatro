@@ -3,7 +3,7 @@
 import math
 import random
 from functools import lru_cache
-from typing import List, Sequence, Tuple
+from typing import List, Optional, Sequence, Tuple
 
 import pygame
 
@@ -59,6 +59,14 @@ def petrify(image: pygame.Surface, light=(255, 255, 255)) -> pygame.Surface:
     marble.fill((84, 92, 104), special_flags=pygame.BLEND_RGB_ADD)
     marble.fill(light, special_flags=pygame.BLEND_RGB_MULT)
     return marble
+
+
+def gild(image: pygame.Surface) -> pygame.Surface:
+    """Golden statue"""
+    gold = pygame.transform.grayscale(image)
+    gold.fill((150, 128, 84), special_flags=pygame.BLEND_RGB_MULT)
+    gold.fill((118, 74, 0), special_flags=pygame.BLEND_RGB_ADD)
+    return gold
 
 
 # -------------------------------------------------------------------- dancers
@@ -176,18 +184,28 @@ def draw_arm(canvas: Canvas, side: int, angle: float, fur, paw) -> None:
     canvas.ellipse(*hand, 18, 18, paw, outlined=False)
 
 
-def create_dancer(name: str, look: str, arms: Sequence[float] = ()) -> pygame.Surface:
+def create_dancer(
+    name: str, look: str, arms: Sequence[float] = (), lifted: Optional[int] = None
+) -> pygame.Surface:
     """Seen from behind or from the front.
 
     Args:
         arms: angles on the left then on the right, 0 = down, 180 = up. Empty: no arm
+        lifted: foot in the air, 0 = left, 1 = right
     """
     fur, face, ears = COLORS[name]
     canvas = Canvas(*SIZE, INK, 4, offset=(0, 14))
     behind = look == BACK
     foot = (255, 176, 70) if name == "owl" else fur
     for side in (-1, 1):
-        canvas.ellipse(side * 27, 102, 44, 24, foot)
+        if lifted is None:
+            canvas.ellipse(side * 27, 102, 44, 24, foot)
+        elif (side > 0) == (lifted == 1):  # Bent, on the side
+            canvas.ellipse(side * 47, 68, 62, 30, foot, side * 24)
+            canvas.ellipse(side * 70, 84, 28, 42, foot, side * -14)
+        else:  # Straight, below the body
+            canvas.ellipse(side * 12, 92, 32, 46, foot)
+            canvas.ellipse(side * 15, 104, 46, 24, foot)
     if not behind:
         _draw_tail(canvas, name, fur, face)
         if name == "hedgehog":
