@@ -34,6 +34,9 @@ MIN_STROKE = 0.5  # Downward move of the hands counting as a flap
 JUMP_HEIGHT = 0.24  # Of the shoulders
 JUMP_COOLDOWN = 0.6  # seconds
 CROUCH_START, CROUCH_END = 0.2, 0.75
+BEND_START, BEND_END = 0.25, 0.55  # The head comes down toward the shoulders
+ARMS_DOWN_START, ARMS_DOWN_END = 0.8, 1.05  # Height of the hands
+DIVE_RISE, DIVE_FALL = 0.18, 0.28  # seconds
 BASELINE_POSES = 40  # Usual height of the shoulders: median of the last ones
 MAX_POSE_INTERVAL = 0.3  # seconds
 FULL_BANK = 30.0  # degrees, of the line between the hands
@@ -62,6 +65,8 @@ class BodyMotion:
     flapped: True during one frame, when both arms (or the only visible one) went down
     jumped: True during one frame, when the player jumps
     crouch: 0 to 1
+    dive: 0 to 1, going down: crouching, bending the back forward, or both arms along
+        the body. Smooth
     spread: 0 to 1, both arms straight on the sides, like a plane or a bird. Smooth
     bank: -1 to 1, tilt of the line between the hands: 1 = the right hand is down. Smooth.
         Keeps its value while a hand is lost, 0 when the arms are not spread
@@ -78,6 +83,8 @@ class BodyMotion:
         self.energies = [0.0, 0.0]
         self.crouch = 0.0
         self.spread = self.bank = self.movement = 0.0
+        self.dive = self._bend = 0.0
+        self._heads = deque(maxlen=BASELINE_POSES)  # Usual height above the shoulders
         self.flapped = self.jumped = False
         self.height = 0.0  # Of the shoulders above their usual height
         self.age = LOST_PLAYER_DELAY  # Of the last pose
@@ -131,6 +138,15 @@ class BodyMotion:
             hand is not None and abs(hand.x) > WIDE and abs(hand.y) < 0.8
             for hand in self.hands
         )
+
+    @property
+    def arms_down(self) -> float:
+        """0 to 1, both hands along the body. 0 if one of them is not visible"""
+        if any(hand is None or abs(hand.x) > WIDE for hand in self.hands):
+            return 0.0
+        height = min(hand.y for hand in self.hands)
+        ratio = (height - ARMS_DOWN_START) / (ARMS_DOWN_END - ARMS_DOWN_START)
+        return min(max(ratio, 0.0), 1.0)
 
     def update(self, dt: float, keys=None) -> None:
         """Keys: left and right (and bank), up = arms up and jump, down = crouch, space = flap"""
@@ -190,6 +206,9 @@ class BodyMotion:
         delay = RUN_RISE if running > self.running else RUN_FALL
         self.running += (running - self.running) * min(1.0, dt / delay)
         self.crouch += (crouch - self.crouch) * min(1.0, dt / 0.12)
+        dive = max(crouch, self._bend, self.arms_down) if self.visible else 0.0
+        delay = DIVE_RISE if dive > self.dive else DIVE_FALL
+        self.dive += (dive - self.dive) * min(1.0, dt / delay)
         for index, speed in enumerate(speeds):
             energy = min(speed / FULL_SPEED, 1.3)
             rising = energy > self.energies[index]
@@ -207,6 +226,7 @@ class BodyMotion:
         if self.age > LOST_PLAYER_DELAY:  # Somebody else
             self._baseline.clear()
             self._leans.clear()
+            self._heads.clear()
             self._unit = unit
         # The shoulders look closer when the player turns: do not trust it immediately
         self._unit += (unit - self._unit) * (0.3 if unit > self._unit else 0.05)
@@ -214,6 +234,7 @@ class BodyMotion:
         self._target_side = min(max(offset * 1.35, -1.0), 1.0)
         self._see_lean()
         self._see_height(center.y)
+        self._see_bend(keypoints[0], center.y)
         self._see_hands(keypoints, center, interval)
         self._see_wings()
         self._see_movement(keypoints, interval)
@@ -304,6 +325,16 @@ class BodyMotion:
             self._jump()
         elif self.height < 0.5 * JUMP_HEIGHT:
             self._in_the_air = False
+
+    def _see_bend(self, nose, height: float) -> None:
+        """Toward the camera: the head comes down in front of the shoulders"""
+        if nose[2] < MIN_CONFIDENCE:
+            return
+        head = (height - nose[1]) / self._unit
+        self._heads.append(head)
+        usual = sorted(self._heads)[len(self._heads) // 2]
+        ratio = (usual - head - BEND_START) / (BEND_END - BEND_START)
+        self._bend = min(max(ratio, 0.0), 1.0)
 
     def _jump(self) -> None:
         if not self._in_the_air and self._jump_age >= JUMP_COOLDOWN:

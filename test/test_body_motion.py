@@ -180,3 +180,26 @@ def test_player_leaves(player):
     player.body.visible = False
     player.wait(2)
     assert not player.motion.visible and player.motion.energy < 0.05
+
+
+@pytest.mark.parametrize("gesture", ["crouch", "bend", "arms"])
+def test_dive(player, gesture):
+    player.body.hands = WIDE
+    player.wait(2)
+    assert player.motion.dive < 0.05
+    if gesture == "arms":
+        player.body.hands = DOWN
+    else:
+        setattr(player.body, gesture, 0.9)
+    player.wait(1)
+    assert player.motion.dive > 0.8
+    player.body.hands, player.body.crouch, player.body.bend = WIDE, 0.0, 0.0
+    player.wait(1.5)
+    assert player.motion.dive < 0.1
+
+
+def test_tilted_arms_do_not_dive(player):
+    for bank in (-1, 0.7, 1, 0):
+        player.body.fly(bank)
+        player.wait(1)
+        assert player.motion.dive < 0.1

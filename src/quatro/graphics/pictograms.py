@@ -25,6 +25,7 @@ PLANE = "plane"  # Straight arms on the sides, to turn
 STATUE = "statue"  # Dance, then freeze
 RUN = "run"  # On the spot
 LEFT_RIGHT = "left_right"  # Raise one arm, then the other one
+DIVE = "dive"  # Bend the back forward, arms along the body
 TOUCH = "touch"  # Move the hands over the things
 
 SIZE = 300  # Of the drawings, in pixels
@@ -315,6 +316,29 @@ def _draw_plane(drawing: _Drawing, phase: float) -> None:
         drawing.circle(*_hand_position(drawing_arms, side, 150, 122), 18, HANDS)
 
 
+def _draw_dive(drawing: _Drawing, phase: float) -> None:
+    """Seen from the side: standing with open arms, then bent forward"""
+    down = _ease(0.5 - 0.95 * math.cos(2 * math.pi * phase))
+    hips = pygame.Vector2(136 - 18 * down, 184 + 10 * down)
+    back = pygame.Vector2(0, -1).rotate(78 * down)
+    shoulders = hips + 66 * back
+    knee = 14 * down
+    for foot in (-9, 9):
+        legs = [hips, (136 + foot + knee, 226), (136 + foot, 264)]
+        drawing.line(legs, BODY, 21)
+    drawing.line([hips, shoulders], BODY, 46)
+    head = shoulders + 44 * back
+    drawing.circle(*head, 26, BODY)
+    hand = shoulders + 78 * pygame.Vector2(0, -1).rotate(84 + 176 * down)
+    drawing.line([shoulders, hand], DARK, 24)
+    drawing.line([shoulders, hand], BODY, 17)
+    drawing.circle(*hand, 16, HANDS)
+    drawing.line([(84, 277), (196, 277)], ACCENT, 7)
+    if down > 0.5:
+        drawing.line([(246, 84), (246, 150)], ACCENT, 11)
+        drawing.line([(230, 134), (246, 152), (262, 134)], ACCENT, 11)
+
+
 def _draw_statue(drawing: _Drawing, phase: float) -> None:
     """Runs with the music, then does not move at all, on one leg"""
     dancing = phase < 0.55
@@ -362,6 +386,7 @@ def _draw_left_right(drawing: _Drawing, phase: float) -> None:
 
 _DRAWINGS = {
     PLANE: _draw_plane,
+    DIVE: _draw_dive,
     STATUE: _draw_statue,
     RUN: _draw_run,
     LEFT_RIGHT: _draw_left_right,

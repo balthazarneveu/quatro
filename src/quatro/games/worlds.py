@@ -51,6 +51,12 @@ WORLDS = {
     "pizza": World("pizza", "PizzaScene", (255, 100, 70), True),
     "weather": World("weather", "WeatherScene", (150, 190, 255), True),
     "paint": World("paint", "PaintScene", (255, 110, 220), True),
+    "panda": World("panda", "PandaScene", (255, 120, 130), True),
+    "raindrop": World("raindrop", "RaindropScene", (150, 240, 220), False),
+    "koala": World("koala", "KoalaScene", (240, 160, 100), True),
+    "dolphin": World("dolphin", "DolphinScene", (70, 180, 255), True),
+    "whale": World("whale", "WhaleScene", (90, 130, 240), True),
+    "rooster": World("rooster", "RoosterScene", (255, 170, 70), True),
 }
 
 

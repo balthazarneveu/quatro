@@ -22,6 +22,7 @@ class FakeBody:
     side: -1 (left of the screen) to 1
     lean: in degrees
     crouch, jump: vertical move, relative to the width of the shoulders
+    bend: 0 to 1, the back forward: the shoulders and the head come down
     hands: relative to the middle of the shoulders, on the left then on the right of the
         screen, y going down. None if a hand can't be seen
     """
@@ -30,6 +31,7 @@ class FakeBody:
 
     def __init__(self):
         self.side = self.lean = self.crouch = self.jump = 0.0
+        self.bend = 0.0
         self.hands = DOWN
         self.legs = False  # Out of the image, as it often happens
         self.lifted = [0.0, 0.0]  # Height of the feet
@@ -79,7 +81,7 @@ class FakeBody:
         center = np.array(
             [
                 WIDTH * (0.5 + 0.36 / 1.35 * self.side),
-                SHOULDERS_Y + (self.crouch - self.jump) * UNIT,
+                SHOULDERS_Y + (self.crouch + 0.3 * self.bend - self.jump) * UNIT,
             ]
         )
         angle = math.radians(self.lean)
@@ -92,10 +94,11 @@ class FakeBody:
             points[index, :2] = center + turn @ np.array([x, y]) * UNIT
             points[index, 2] = confidence
 
-        put(0, 0, -0.75)
+        head = 0.7 * self.bend
+        put(0, 0, head - 0.75)
         for side, sign in enumerate((-1, 1)):
-            put(1 + side, sign * 0.15, -0.85)
-            put(3 + side, sign * 0.32, -0.8)
+            put(1 + side, sign * 0.15, head - 0.85)
+            put(3 + side, sign * 0.32, head - 0.8)
             put(5 + side, sign * 0.5, 0)
             put(11 + side, sign * 0.35, 1.5)
             sure = 0.9 if self.legs else 0.1

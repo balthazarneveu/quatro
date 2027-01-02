@@ -12,13 +12,13 @@ from quatro.games.worlds import WORLDS
 from quatro.graphics.tunnel import LIGHT, create_star, rainbow
 
 ADVENTURE = "adventure"
-TILE_SIZE = 120  # Pixels
+TILE_SIZE = 110  # Pixels
 ROW_HEIGHT = 166
 FIRST_ROW = 468
 HONEYCOMB = 23  # Largest number of worlds. With more of them: a simple grid
-GRID_ROW_HEIGHT, GRID_FIRST_ROW = 147, 452
+GRID_ROW_HEIGHT, GRID_FIRST_ROW = 134, 400
 COLUMN_WIDTH = 0.195  # Relative to the width of the screen
-PORTAL_Y, PORTAL_RADIUS = 200, 150
+PORTAL_Y, PORTAL_RADIUS = 172, 130
 PORTAL_COLORS = 7
 LARGE_ROW, SMALL_ROW = 5, 4
 APPEAR_DURATION = 0.35  # seconds
@@ -111,10 +111,10 @@ class Menu:
             screen, LIGHT, self.portal, (PORTAL_RADIUS + 8) * pulse * zoom
         )
         for index in range(PORTAL_COLORS):
-            radius = (PORTAL_RADIUS - 11 * index) * pulse * zoom
+            radius = (PORTAL_RADIUS - 10 * index) * pulse * zoom
             color = rainbow(index / PORTAL_COLORS)
             pygame.draw.circle(screen, color, self.portal, radius)
-        radius = (PORTAL_RADIUS - 11 * PORTAL_COLORS) * pulse * zoom
+        radius = (PORTAL_RADIUS - 10 * PORTAL_COLORS) * pulse * zoom
         pygame.draw.circle(screen, (44, 28, 104), self.portal, radius)
         count = 12
         for index in range(count):  # Beads of light
@@ -123,7 +123,7 @@ class Menu:
             size = 6 + 2.5 * math.sin(5 * self.time + index)
             pygame.draw.circle(screen, LIGHT, self.portal + offset, size * zoom)
         angle = 4 * round(3 * math.sin(2.6 * self.time))
-        image = create_star(round(92 * zoom), angle, True)
+        image = create_star(round(80 * zoom), angle, True)
         screen.blit(image, image.get_rect(center=self.portal))
 
 
