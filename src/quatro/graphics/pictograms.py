@@ -52,18 +52,24 @@ def _arms(left: float, right: float, left_fore=None, right_fore=None) -> list:
     return arms
 
 
+@lru_cache(maxsize=1)
+def _create_panel() -> pygame.Surface:
+    side = SIZE * SMOOTHING
+    image = pygame.Surface((side, side), pygame.SRCALPHA)
+    rect = image.get_rect()
+    pygame.draw.rect(image, DARK, rect, border_radius=side // 6)
+    rect = rect.inflate(-side // 40, -side // 40)
+    pygame.draw.rect(image, BORDER, rect, border_radius=side // 7)
+    rect = rect.inflate(-side // 20, -side // 20)
+    pygame.draw.rect(image, PANEL, rect, border_radius=side // 8)
+    return image
+
+
 class _Drawing:
     """Coordinates from 0 to SIZE"""
 
     def __init__(self):
-        side = SIZE * SMOOTHING
-        self.image = pygame.Surface((side, side), pygame.SRCALPHA)
-        rect = self.image.get_rect()
-        pygame.draw.rect(self.image, DARK, rect, border_radius=side // 6)
-        rect = rect.inflate(-side // 40, -side // 40)
-        pygame.draw.rect(self.image, BORDER, rect, border_radius=side // 7)
-        rect = rect.inflate(-side // 20, -side // 20)
-        pygame.draw.rect(self.image, PANEL, rect, border_radius=side // 8)
+        self.image = _create_panel().copy()
 
     def figure(self, x, y, arms, color=BODY, scale=0.78, lifted=None) -> None:
         center = x * SMOOTHING, y * SMOOTHING
@@ -129,11 +135,12 @@ def _draw_stand_straight(drawing: _Drawing, phase: float) -> None:
 def _draw_lean(drawing: _Drawing, phase: float) -> None:
     swing = math.sin(2 * math.pi * phase)
     side = SIZE * SMOOTHING
-    layer = pygame.Surface((side, side), pygame.SRCALPHA)
-    draw_figure(layer, (side / 2, side * 0.43), 0.76 * SMOOTHING, _arms(22, 22), BODY)
+    layer = pygame.Surface((side // 2, side), pygame.SRCALPHA)
+    draw_figure(layer, (side / 4, side * 0.43), 0.76 * SMOOTHING, _arms(22, 22), BODY)
     # Around the feet
     feet = pygame.Vector2(0, 0.38 * side)
-    layer = pygame.transform.rotozoom(layer, -20 * swing, 1.0)
+    # Without smoothing: much faster, and the picture is reduced afterwards
+    layer = pygame.transform.rotate(layer, -20 * swing)
     center = (side / 2, side / 2) + feet - feet.rotate(20 * swing)
     drawing.image.blit(layer, layer.get_rect(center=center))
     if abs(swing) > 0.4:
