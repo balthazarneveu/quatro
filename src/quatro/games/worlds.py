@@ -68,6 +68,7 @@ WORLDS = {
     "sphinx": World("sphinx", "SphinxScene", (255, 206, 110), True),
     "raft": World("raft", "RaftScene", (90, 220, 210), False),
     "morning": World("morning", "MorningScene", (255, 190, 130), True),
+    "tiger": World("tiger", "TigerScene", (255, 150, 60), True),
 }
 
 

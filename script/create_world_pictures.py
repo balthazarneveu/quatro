@@ -20,6 +20,7 @@ SIZE = 300
 DT = 1 / 30
 # Time of the picture in seconds, center and width relative to the width of the screen
 VIEWS = {
+    "tiger": (30.0, 0.5, 0.95, 0.95),
     "moto": (4.0, 0.5, 0.95, 0.8),
     "train": (6.5, 0.5, 0.9, 1.0),
     "bunny": (6.0, 0.5, 1.15, 0.75),
@@ -64,7 +65,7 @@ VIEWS = {
     "zebra": (21.5, 0.44, 0.92, 0.78),
     "sphinx": (31.3, 0.5, 0.83, 0.9),
     "raft": (5.0, 0.52, 0.86, 0.95),
-    "morning": (22.0, 0.5, 0.56, 1.0),
+    "morning": (37.0, 0.47, 0.83, 0.85),
 }
 DEFAULT_VIEW = (9.0, 0.5, 1.0, 0.9)
 
