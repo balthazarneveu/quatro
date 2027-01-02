@@ -2,7 +2,6 @@
 
 import math
 import random
-from typing import Optional
 
 import pygame
 
@@ -14,7 +13,11 @@ from quatro.graphics.animation.race_sprites import (
     draw_tail,
     stroke,
 )
-from quatro.graphics.animation.unicorn_sprites import create_soft_canvas, mix
+from quatro.graphics.animation.unicorn_sprites import (
+    create_soft_canvas,
+    mix,
+    smooth_curve,
+)
 from quatro.graphics.canvas import vertical_gradient
 
 RIDER_SIZE = (290, 400)
@@ -28,11 +31,77 @@ WARM_GREENS = ((112, 138, 84), (164, 178, 92), (222, 206, 116))
 PINKS = ((210, 120, 156), (240, 156, 184), (255, 200, 214))  # Cherry tree
 
 
-def _draw_scooter(canvas, color, yaw: float = 0.0, lift: float = 0.0) -> None:
-    """Seen from behind and from above. yaw: in radians, turns around the front wheel"""
-    front_x, front_y = 0, 104 - lift
+class Outfit:
+    """Street clothes of a friend"""
+
+    def __init__(self, trousers, patches, shoe, emblem, sticker, mohawk=None):
+        self.trousers, self.patches = trousers, patches
+        self.shoe = shoe
+        self.emblem = emblem  # (shape, color) on the back of the t-shirt
+        self.sticker = sticker  # (shape, color) on the helmet
+        self.mohawk = mohawk
+
+
+STAR, BOLT, HEART, CROWN, SPLASH = "star", "bolt", "heart", "crown", "splash"
+PINK, LIME, SKY_BLUE, SUN = (
+    (255, 74, 150),
+    (170, 232, 70),
+    (70, 200, 250),
+    (255, 214, 60),
+)
+SPRAYS = (PINK, LIME, SKY_BLUE, SUN)
+OUTFITS = (
+    Outfit((74, 88, 176), (PINK, SUN), RED, (BOLT, PINK), (STAR, SUN), PINK),
+    Outfit((104, 78, 150), (SUN, SKY_BLUE), PINK, (HEART, SUN), (HEART, CREAM)),
+    Outfit((146, 118, 90), (LIME, RED), SUN, (STAR, SUN), (BOLT, RED), SKY_BLUE),
+    Outfit((72, 68, 104), (RED, LIME), SKY_BLUE, (CROWN, SUN), (STAR, LIME), LIME),
+)
+RIDE, HOP, NO_HANDS, SUPERMAN, FIST, GRIND, FRONT = range(7)  # Poses
+
+
+def shape_points(shape: str, spikes: int = 10) -> list:
+    """Between -1 and 1, y goes down. spikes: of the splash"""
+    if shape == STAR:
+        lengths = [1.0 if step % 2 == 0 else 0.48 for step in range(10)]
+        angles = [math.pi * step / 5 for step in range(10)]
+        return [(r * math.sin(a), -r * math.cos(a)) for r, a in zip(lengths, angles)]
+    if shape == BOLT:
+        points = [(0.3, -1), (-0.55, 0.15), (-0.05, 0.15), (-0.3, 1), (0.6, -0.25)]
+        return [*points, (0.08, -0.25)]
+    if shape == CROWN:
+        points = [(-0.8, 0.6), (-1, -0.5), (-0.45, 0), (0, -0.8), (0.45, 0)]
+        return [*points, (1, -0.5), (0.8, 0.6)]
+    if shape == HEART:
+        points = [(0, 0.9), (-0.9, -0.1), (-0.85, -0.6), (-0.45, -0.8), (0, -0.45)]
+        return [*points, (0.45, -0.8), (0.85, -0.6), (0.9, -0.1)]
+    rng = random.Random(4)
+    points = []
+    for step in range(2 * spikes):  # Splash of paint
+        length = rng.uniform(0.8, 1.0) if step % 2 else rng.uniform(0.5, 0.64)
+        angle = math.pi * step / spikes
+        points.append((length * math.sin(angle), length * math.cos(angle)))
+    return points
+
+
+def draw_shape(canvas, shape, x, y, size, color, angle=0.0, outlined=False) -> None:
+    turned = [pygame.Vector2(p).rotate(angle) * size for p in shape_points(shape)]
+    canvas.polygon([(x + p.x, y + p.y) for p in turned], color, outlined)
+
+
+def _draw_scooter(
+    canvas, color, yaw: float = 0.0, lift=0.0, shift=0.0, bars=56.0
+) -> None:
+    """Seen from behind and from above.
+
+    Args:
+        yaw: in radians, turns around the front wheel
+        shift: to the right
+        bars: half of the width of the handlebars
+    """
+    front_x, front_y = shift, 104 - lift
     back_x = front_x + 74 * math.sin(yaw)
     back_y = front_y + 46 * math.cos(yaw)
+    bar = -6 - lift * 0.4
 
     def wheel(x, y, size):
         canvas.ellipse(x, y + 6, size * (0.5 + 0.5 * abs(math.sin(yaw))), size, RUBBER)
@@ -47,64 +116,293 @@ def _draw_scooter(canvas, color, yaw: float = 0.0, lift: float = 0.0) -> None:
             wheel(back_x, back_y + 6, 28)
         else:
             wheel(front_x, front_y, 24)
-            stroke(canvas, [(0, 96 - lift), (0, -6 - lift * 0.4)], METAL, 8)
-    bar = -6 - lift * 0.4
-    stroke(canvas, [(-56, bar), (56, bar)], METAL, 8)
+            stroke(canvas, [(shift, 96 - lift), (shift, bar)], METAL, 8)
+    stroke(canvas, [(shift - bars, bar), (shift + bars, bar)], METAL, 8)
     for side in (-1, 1):
-        stroke(canvas, [(side * 48, bar), (side * 64, bar)], color, 13)
+        ends = [(shift + side * (bars - 8), bar), (shift + side * (bars + 8), bar)]
+        stroke(canvas, ends, color, 13)
+
+
+def _draw_shoe(canvas, x: float, y: float, color) -> None:
+    """Large skate shoe with a white sole"""
+    canvas.ellipse(x, y + 4, 38, 24, WHITE)
+    canvas.ellipse(x, y - 1, 34, 21, color, outlined=False)
+    canvas.ellipse(x, y - 4, 10, 11, WHITE, outlined=False)
+
+
+def _draw_leg(canvas, outfit: Outfit, hip, knee, foot, side: int, wave: float) -> None:
+    """Very loose trousers, moving with the wind"""
+    _draw_shoe(canvas, foot[0], foot[1] + 5, outfit.shoe)
+    cloth = outfit.trousers
+    ankle = pygame.Vector2(foot) + (1.5 * wave, -7)
+    stroke(canvas, [hip, knee, tuple(ankle)], cloth, 32)
+    hem = [(-22 + 3 * wave, -8), (22 + 3 * wave, -8), (25 + 5 * wave, 6)]
+    hem += [(8 + 4 * wave, 2), (-8 + 4 * wave, 7), (-25 + 3 * wave, 3)]
+    canvas.polygon([(ankle.x + x, ankle.y + y) for x, y in hem], cloth)
+    canvas.line(hip, knee, cloth, 30)
+    canvas.line(knee, tuple(ankle), cloth, 30)
+    fold = mix(cloth, OUTLINE, 0.35)
+    canvas.line((ankle.x - 9, ankle.y - 12), (ankle.x + 6, ankle.y - 7), fold, 3)
+    patch = outfit.patches[side > 0]
+    x, y = pygame.Vector2(knee).lerp(pygame.Vector2(hip), 0.1)
+    square = [(-8, -7), (7, -9), (9, 7), (-7, 8)]
+    canvas.polygon([(x + a, y + b) for a, b in square], patch, False)
+
+
+def _draw_shirt(canvas, kind: int, y: float, wave: float, front=False, cape=0.0):
+    """Large t-shirt. wave: of the wind. cape: how much it flies"""
+    color, outfit = ANIMALS[kind].shirt, OUTFITS[kind]
+    hem = y + 42
+    points = [(-34, y - 34), (34, y - 34), (43, y - 10)]
+    for step in range(7):
+        x = 1 - step / 3
+        ripple = 4 * math.sin(2.6 * step + 2 * math.pi * wave)
+        points.append(((49 + 9 * cape) * x, hem + ripple + 9 * cape * (1 - x * x)))
+    points.append((-43, y - 10))
+    canvas.polygon(points, color)
+    shade = mix(color, OUTLINE, 0.18)
+    for x in (-27, 29):
+        canvas.line((x, y + 14), (1.15 * x, hem - 5), shade, 4)
+    if front:  # Open shirt, on another t-shirt
+        stripes = (CREAM, OUTLINE)
+        for index in range(7):
+            band = y - 30 + 10 * index
+            canvas.box(0, band, 38, 10.5, stripes[index % 2], 1, False)
+        for side in (-1, 1):
+            flap = [(side * 10, y - 34), (side * 30, y - 34), (side * 40, hem - 3)]
+            canvas.polygon([*flap, (side * 22, hem)], color)
+    else:
+        shape, tint = outfit.emblem
+        draw_shape(canvas, SPLASH, 0, y + 2, 30, mix(color, WHITE, 0.45))
+        draw_shape(canvas, shape, 0, y + 1, 21, OUTLINE)
+        draw_shape(canvas, shape, 0, y, 17, tint)
+
+
+def _draw_arm(canvas, kind: int, points) -> None:
+    """From the shoulder to the hand, with a wristband"""
+    animal = ANIMALS[kind]
+    stroke(canvas, points, animal.fur, 18)
+    elbow, hand = pygame.Vector2(points[-2]), pygame.Vector2(points[-1])
+    band = [tuple(elbow.lerp(hand, ratio)) for ratio in (0.5, 0.72)]
+    canvas.line(*band, OUTLINE, 24)
+    band = [tuple(elbow.lerp(hand, ratio)) for ratio in (0.56, 0.66)]
+    canvas.line(*band, OUTFITS[kind].patches[0], 24)
+    sleeve = pygame.Vector2(points[0]).lerp(points[1], 0.66)
+    stroke(canvas, [points[0], tuple(sleeve)], animal.shirt, 30)
+
+
+def draw_punk_head(canvas, kind: int, x, y, scale=1.0, front=False) -> None:
+    """The helmet has a mohawk and stickers"""
+    outfit = OUTFITS[kind]
+    if outfit.mohawk:
+        for angle in (-44, 44, -22, 22, 0):
+            length = (104 if angle == 0 else 100 - 0.3 * abs(angle)) * scale
+            base = [pygame.Vector2(dx * scale, -40 * scale) for dx in (-11, 11)]
+            tip = pygame.Vector2(0, -length).rotate(0.62 * angle)
+            spike = [(x + p.x + 0.35 * angle * scale, y + p.y) for p in base]
+            spike.insert(1, (x + tip.x, y + tip.y))
+            color = mix(outfit.mohawk, WHITE, 0.25 if angle == 0 else 0.0)
+            canvas.polygon(spike, color)
+    draw_head(canvas, kind, x, y, scale, front)
+    top = -38 if front else -22
+    shape, color = outfit.sticker
+    for side, name, tint in ((1, shape, color), (-1, SPLASH, outfit.patches[1])):
+        place = x + side * 31 * scale, y + top * scale
+        draw_shape(canvas, name, *place, 12.5 * scale, OUTLINE, side * 20)
+        draw_shape(canvas, name, *place, 9.5 * scale, tint, side * 20)
+
+
+def create_punk_head(kind: int, size: int = 130) -> pygame.Surface:
+    """Seen from the front, in a round frame"""
+    canvas = create_soft_canvas(size, size, border=3, outline=OUTLINE)
+    scale = size / 170
+    color = mix(ANIMALS[kind].helmet, WHITE, 0.62)
+    canvas.ellipse(0, 18 * scale, 126 * scale, 126 * scale, WHITE)
+    canvas.ellipse(0, 18 * scale, 112 * scale, 112 * scale, color, outlined=False)
+    draw_punk_head(canvas, kind, 0, 28 * scale, 0.82 * scale, True)
+    return canvas.get()
+
+
+ARMS = {  # Right arm of each pose, from the shoulder to the hand
+    HOP: [(32, -14), (62, 10), (56, -6)],
+    NO_HANDS: [(32, -14), (70, -36), (92, -88)],
+    SUPERMAN: [(32, -16), (76, -24), (122, -30)],
+}
 
 
 def create_rider(
-    kind: int, phase: float = 0.0, spin: Optional[float] = None, arms_up: bool = False
+    kind: int, phase: float = 0.0, pose: int = RIDE, spin: float = 0.0
 ) -> pygame.Surface:
-    """Seen from behind.
+    """Seen from behind, except with the pose FRONT.
 
     Args:
-        phase: 0 to 1, of the leg pushing the ground
+        phase: 0 to 1, of the leg pushing the ground, or of the wind in the clothes
         spin: 0 to 1, in the air: the scooter turns around its handlebars
     """
-    animal = ANIMALS[kind]
-    flying = spin is not None
+    animal, outfit = ANIMALS[kind], OUTFITS[kind]
     canvas = create_soft_canvas(
         *RIDER_SIZE, animal.helmet, outline=OUTLINE, offset=(0, 10)
     )
     wave = math.sin(2 * math.pi * phase)
-    bob = 0 if flying else 3 * wave
-    shoe = mix(animal.helmet, WHITE, 0.15)
-    _draw_scooter(canvas, animal.helmet, 2 * math.pi * (spin or 0.0))
-    for side in (-1, 1):  # Arms
-        points = [(side * 32, -14 + bob), (side * 62, 10 + bob), (side * 56, -6)]
-        if arms_up:
-            points = [(side * 32, -14), (side * 72, -34), (side * 98, -82)]
-        stroke(canvas, points, animal.fur, 18)
-        shoulder = [points[0], points[0]]
-        shoulder[1] = tuple(pygame.Vector2(points[0]).lerp(points[1], 0.5))
-        stroke(canvas, shoulder, animal.shirt, 23)
-    if flying:
-        for side in (-1, 1):
-            foot = (side * (74 if arms_up else 34), 88 if arms_up else 92)
-            knee = (side * (48 if arms_up else 38), 72)
-            stroke(canvas, [(side * 17, 50), knee, foot], animal.fur, 20)
-            canvas.ellipse(foot[0] + side * 4, foot[1] + 6, 36, 24, shoe)
-    else:
-        stroke(
-            canvas, [(-14, 56 + bob), (-19, 92 + bob / 2), (-9, 120)], animal.fur, 20
-        )
-        canvas.ellipse(-9, 126, 27, 24, shoe)
-        # The other leg goes back and forth
+    bob = 3 * wave if pose == RIDE else 0
+    front = pose == FRONT
+    if pose == GRIND:
+        _draw_scooter(canvas, animal.helmet, math.pi / 2, shift=-37, bars=16)
+        bob = 14
+    elif not front:
+        lift = 14 if pose == SUPERMAN else 0
+        _draw_scooter(canvas, animal.helmet, 2 * math.pi * spin, lift)
+    # Arms
+    for side in (-1, 1):
+        points = [(32, -14 + bob), (62, 10 + bob), (56, -6)]
+        points = ARMS.get(pose, points)
+        if pose == FIST:
+            points = ARMS[NO_HANDS] if side > 0 else ARMS[HOP]
+        elif pose == GRIND:
+            points = [(32, 0), (76, -16), (100, -62)]
+            if side < 0:
+                points = [(32, 0), (58, 16), (42, -4)]
+        if not front:
+            _draw_arm(canvas, kind, [(side * x, y) for x, y in points])
+    # Legs: (hip, knee, foot)
+    if pose == RIDE:
         lift = max(0.0, math.cos(2 * math.pi * phase))
-        foot = (40 + 5 * wave, 138 + 10 * wave - 34 * lift)
-        knee = (34 + 6 * lift, 94 - 12 * lift + bob)
-        stroke(canvas, [(15, 56 + bob), knee, foot], animal.fur, 20)
-        canvas.ellipse(foot[0] + 2, foot[1] + 5, 29, 27, shoe)
-    canvas.box(0, 48 + bob, 74, 36, (84, 96, 150), 14)
-    canvas.box(0, 10 + bob, 86, 78, animal.shirt, 30)
-    # Small backpack
-    bag = mix(animal.helmet, OUTLINE, 0.12)
-    canvas.box(0, 12 + bob, 52, 54, bag, 16)
-    canvas.box(0, 24 + bob, 36, 20, mix(bag, WHITE, 0.3), 7, outlined=False)
-    draw_tail(canvas, kind, 4, 56 + bob, wave)
-    draw_head(canvas, kind, 0, -68 + 1.4 * bob)
+        foot = (42 + 5 * wave, 138 + 10 * wave - 34 * lift)
+        knee = (35 + 6 * lift, 94 - 12 * lift + bob)
+        legs = [(-1, (-15, 56 + bob), (-20, 92 + bob / 2), (-11, 122))]
+        legs.append((1, (15, 56 + bob), knee, foot))
+    else:
+        knee, foot = {
+            NO_HANDS: ((48, 70), (76, 86)),
+            SUPERMAN: ((38, 84), (60, 116)),
+            GRIND: ((46, 90), (32, 100)),
+            FRONT: ((36, 82), (26, 106)),
+        }.get(pose, ((38, 74), (36, 92)))
+        hip = 15, 52 + bob
+        legs = [
+            (side, *[(side * x, y) for x, y in (hip, knee, foot)]) for side in (-1, 1)
+        ]
+    for side, *places in legs:
+        _draw_leg(canvas, outfit, *places, side, wave)
+    canvas.box(0, 46 + bob, 74, 36, outfit.trousers, 14)
+    _draw_shirt(canvas, kind, 10 + bob, phase, front, pose == SUPERMAN)
+    if front:
+        _draw_scooter(canvas, animal.helmet, math.pi, shift=0)
+        for side in (-1, 1):
+            arm = [(side * 32, -14), (side * 66, 14), (side * 54, -6)]
+            _draw_arm(canvas, kind, arm)
+    else:
+        draw_tail(canvas, kind, 4, 56 + bob, wave)
+    draw_punk_head(canvas, kind, 0, -68 + 1.4 * bob, front=front)
+    return canvas.get()
+
+
+def create_spinning_rider(kind: int, turn: float) -> pygame.Surface:
+    """The whole rider turns around a vertical axis. turn: 0 to 1"""
+    side = math.cos(2 * math.pi * turn)
+    image = create_rider(kind, turn, HOP if side >= 0 else FRONT)
+    width, height = image.get_size()
+    thin = max(abs(side), 0.4)
+    small = pygame.transform.smoothscale(image, (round(width * thin), height))
+    image.fill((*ANIMALS[kind].helmet, 0))
+    image.blit(small, small.get_rect(midtop=(width / 2, 0)))
+    return image
+
+
+def create_podium_friend(kind: int, up: bool) -> pygame.Surface:
+    """Standing, seen from the front. The ground is at the bottom of the image"""
+    canvas = create_soft_canvas(240, 350, outline=OUTLINE, offset=(0, 27))
+    for side in (-1, 1):
+        places = (side * 17, 74), (side * 24, 98), (side * 28, 122)
+        _draw_leg(canvas, OUTFITS[kind], *places, side, side * 0.6)
+        points = [(side * 32, 14), (side * 66, -8), (side * 76, -50)]
+        if not up:
+            points = [(side * 32, 14), (side * 70, 20), (side * 90, -12)]
+        _draw_arm(canvas, kind, points)
+    canvas.box(0, 70, 74, 34, OUTFITS[kind].trousers, 12)
+    _draw_shirt(canvas, kind, 36, 0.3 * up, True)
+    draw_punk_head(canvas, kind, 0, -48, 1.0, True)
+    return canvas.get()
+
+
+# Spray paint
+
+
+def create_splat(color, seed: int = 0) -> pygame.Surface:
+    """Large splash of paint behind a successful trick"""
+    rng = random.Random(seed)
+    canvas = create_soft_canvas(360, 360, color)
+    points = []
+    for step in range(26):
+        angle = 2 * math.pi * step / 26
+        length = rng.uniform(128, 172) if step % 2 else rng.uniform(84, 104)
+        points.append((length * math.cos(angle), length * math.sin(angle)))
+    canvas.polygon(smooth_curve(points, 5, True), color, False)
+    light = mix(color, WHITE, 0.35)
+    canvas.polygon([(0.66 * x, 0.66 * y) for x, y in points], light, False)
+    for _ in range(16):
+        angle, length = rng.uniform(0, 6.3), rng.uniform(136, 172)
+        size = rng.uniform(6, 17)
+        place = length * math.cos(angle), length * math.sin(angle)
+        canvas.ellipse(*place, size, size, color, outlined=False)
+    return canvas.get()
+
+
+NUM_TAGS = 6
+
+
+def create_tag(level: int) -> pygame.Surface:
+    """Sprayed on the sky: it grows with the tricks. level: 1 to NUM_TAGS"""
+    canvas = create_soft_canvas(190, 210, WHITE, outline=OUTLINE, border=3)
+    size = 34 + 5.5 * level
+    halo = SPRAYS[(level + 1) % 4]
+    if level >= 3:
+        draw_shape(canvas, SPLASH, 0, 6, 1.5 * size, halo, 12 * level)
+    if level >= 5:
+        draw_shape(canvas, SPLASH, 0, 6, 1.18 * size, SPRAYS[level % 4], 40)
+    drips = ((-0.4, 0.7), (0.1, 1.0), (0.45, 0.6))[: max(0, level - 1)]
+    draw_shape(canvas, STAR, 0, 6, size + 7, WHITE)
+    for x, length in drips:  # Fresh paint
+        end = (x * size, 12 + (0.5 + 0.55 * length) * size)
+        stroke(canvas, [(x * size, 16), end], SUN, 7)
+    draw_shape(canvas, STAR, 0, 6, size, SUN if level > 1 else CREAM, outlined=True)
+    if level >= 2:
+        draw_shape(canvas, STAR, 0, 6, 0.55 * size, mix(SUN, WHITE, 0.55))
+    if level >= 4:
+        y = 6 - 1.12 * size
+        draw_shape(canvas, CROWN, 0, y, 0.52 * size, PINK, outlined=True)
+        for x in (-0.3, 0, 0.3):
+            canvas.ellipse(x * size, y + 0.17 * size, 7, 7, CREAM, outlined=False)
+    return canvas.get()
+
+
+# Scenery
+
+
+def create_speakers() -> pygame.Surface:
+    """Loudspeakers of the skatepark"""
+    canvas = create_soft_canvas(150, 190, (74, 66, 110))
+    for y, width, height, color in (
+        (44, 120, 92, (74, 66, 110)),
+        (-36, 100, 66, (92, 80, 134)),
+    ):
+        canvas.box(0, y, width, height, color, 7, False)
+        canvas.box(0, y - height / 2 + 4, width, 8, mix(color, WHITE, 0.25), 4, False)
+    for x, y, size in ((-27, 48, 46), (27, 48, 46), (-22, -34, 34), (22, -34, 34)):
+        canvas.ellipse(x, y, size, size, (40, 36, 66), outlined=False)
+        canvas.ellipse(x, y, size * 0.72, size * 0.72, (112, 104, 150), 0, False)
+        canvas.ellipse(x, y, size * 0.3, size * 0.3, (48, 42, 76), outlined=False)
+    draw_shape(canvas, BOLT, 0, 2, 13, PINK, 20)
+    return canvas.get()
+
+
+def create_tyres() -> pygame.Surface:
+    canvas = create_soft_canvas(170, 120, (80, 74, 110))
+    for x, y, color in ((-36, 30, PINK), (38, 30, SUN), (0, -8, SKY_BLUE)):
+        for dy in (14, 0):
+            canvas.ellipse(x, y + dy, 76, 34, (64, 58, 92), outlined=False)
+        canvas.ellipse(x, y - 2, 66, 26, color, outlined=False)
+        canvas.ellipse(x, y - 1, 36, 13, (48, 42, 76), outlined=False)
     return canvas.get()
 
 

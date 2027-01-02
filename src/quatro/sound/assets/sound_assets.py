@@ -35,6 +35,12 @@ SOUNDS = {
     "roars": {
         PATH: ASSET_FOLDER / "sounds" / "lion_roars.wav",
     },
+    "lion_roar": {
+        PATH: ASSET_FOLDER / "sounds" / "lion_roar.wav",
+    },
+    "warm_rain": {
+        PATH: ASSET_FOLDER / "sounds" / "warm_rain.wav",
+    },
     "slice_0": {
         PATH: ASSET_FOLDER / "sounds" / "slice_0.wav",
     },
@@ -82,6 +88,8 @@ EFFECTS = (
     "snow",
     "croak",
     "engine",
+    "gallop",  # See script/create_savanna_sounds.py
+    "lion_growl",
 )
 # One for each world, played continuously, see script/create_music.py
 MUSICS = tuple(
@@ -104,13 +112,24 @@ MUSICS = tuple(
         "express",
         "statue",
         "guitar",
+        "tightrope",
+        "orchestra",
+        "dance",
+        "snow",
+        "roofs",
+        "savanna",
         "portal",
         "finale",
     )
 )
+# Sections of the orchestra, see script/create_rhythm_music.py
+ORCHESTRA = tuple(
+    f"music_orchestra_{name}"
+    for name in ("strings", "winds", "brass", "drums", "finale", "crash", "applause")
+)
 for _name in EFFECTS:
     SOUNDS[_name] = {PATH: ASSET_FOLDER / "sounds" / f"{_name}.wav"}
-for _name in MUSICS:
+for _name in MUSICS + ORCHESTRA:
     SOUNDS[_name] = {PATH: ASSET_FOLDER / "sounds" / "music" / f"{_name}.ogg"}
 
 if __name__ == "__main__":

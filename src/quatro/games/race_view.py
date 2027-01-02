@@ -13,6 +13,7 @@ DRAW_SEGMENTS = 56
 NEAREST = 10.0
 FOG_START, FOG_END = 90.0, 330.0  # Distance to the camera
 FOG_STEPS = 24
+WINDOWS_END, FRAMES_END = 135.0, 80.0  # Distance: too small to be seen after that
 SKY_FADE = 2.5  # seconds, between two landscapes
 WHITE = (255, 255, 255)
 
@@ -71,6 +72,7 @@ class RaceView:
             self.previous_sky, self.sky = self.sky, sky
             self.sky_age = 0.0
         ratio = min(self.sky_age / SKY_FADE, 1.0)
+        ratio = round(16 * ratio) / 16
         haze = mix(self.hazes[self.previous_sky], self.hazes[self.sky], ratio)
         self.haze = tuple(round(c / 3) * 3 for c in haze)  # Fewer colors to prepare
 
@@ -198,6 +200,30 @@ class RaceView:
             outline = self.color(outline, points[0][2])
             pygame.draw.lines(self.screen, outline, True, flat, width)
 
+    def paint(self, points: Sequence[tuple], start: float, end: float, color: tuple):
+        """Detailed shape between two positions: (position, x, height) of its points.
+
+        Faster than `quad`, for a short straight part of the road
+        """
+        near, far = self.project(start), self.project(end)
+        if near is None or far is None:
+            return
+        x1, y1, scale1 = near
+        x2, y2, scale2 = far
+        inverse, change = 1 / scale1, (1 / scale2 - 1 / scale1) / (end - start)
+        slope = 1 / ((scale2 - scale1) or 1.0)
+        flat = []
+        for position, x, height in points:
+            scale = 1 / (inverse + change * max(position - start, 0.0))
+            ratio = (scale - scale1) * slope
+            flat.append(
+                (
+                    x1 + (x2 - x1) * ratio + x * scale,
+                    y1 + (y2 - y1) * ratio - height * scale,
+                )
+            )
+        pygame.draw.polygon(self.screen, self.color(color, scale1), flat)
+
     def draw_sprite(
         self, sprite: FadingSprite, position: float, x=0.0, height=0.0, nearest=17.0
     ) -> None:
@@ -226,7 +252,7 @@ class RaceView:
         self.quad(roof, house.roof)
         facade = [(start, inner, 0), (end, inner, 0), (end, inner, top)]
         self.quad([*facade, (start, inner, top)], wall)
-        if distance > 180:
+        if distance > WINDOWS_END:
             return
         glass = (255, 226, 140) if lit else (150, 196, 226)
         step = house.length / house.columns
@@ -250,7 +276,7 @@ class RaceView:
         x1, y1, scale1 = near
         x2, y2, scale2 = far
         layers = [(0.0, glass)]
-        if scale1 > self.focal / 110:
+        if scale1 > self.focal / FRAMES_END:
             layers.insert(0, (0.3, (255, 250, 240)))
         for border, color in layers:
             low, high = height - border, height + 2.5 + border
@@ -266,7 +292,7 @@ class RaceView:
             return
         x, out = house.x, house.x - 2.2 * house.side
         self.quad([(a, x, 0.8), (b, x, 0.8), (b, x, 4.2), (a, x, 4.2)], glass)
-        stripes = 6 if distance < 110 else 1
+        stripes = 6 if distance < 85 else 1
         for index in range(stripes):
             c = a + (b - a) * index / stripes
             d = a + (b - a) * (index + 1) / stripes
