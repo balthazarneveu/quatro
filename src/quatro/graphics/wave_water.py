@@ -9,7 +9,7 @@ wave), 180 = above, -90 = the horizon, on the right.
 """
 
 import math
-from typing import Sequence, Tuple
+from typing import Iterator, Optional, Sequence, Tuple
 
 import numpy as np
 import pygame
@@ -28,6 +28,8 @@ NUM_STARS = 130
 BAND = 24  # Columns computed together
 LEVELS = 64  # Of light
 RELIEFS = 128  # Levels of the texture
+MAX_AGE = 0.25  # seconds, of a picture
+DONE = object()
 
 Color = Sequence[int]
 
@@ -113,6 +115,8 @@ class WaveWater:
         self.trail = np.zeros(TEXTURE * TEXTURE, np.float32)
         self._prepare_maps()
         self._shown_hour = self._shown_curl = -1.0
+        self._work: Optional[Iterator[None]] = None  # Started, to be finished
+        self._start = -1.0  # Time of the last picture
         self._set_hour()
         self._shape()
 
@@ -328,13 +332,20 @@ class WaveWater:
         recent = np.clip(3 * (MAX_TRAIL_DEPTH - depths), 0, 1)
         self.recent = recent.astype(np.float32)
 
-    def _compute(self) -> None:
-        """By bands: small arrays stay in the cache of the processor, twice as fast"""
+    def _compute(self) -> Iterator[None]:
+        """By bands: small arrays stay in the cache of the processor, twice as fast.
+
+        Stops in the middle: both halves show the same moment.
+        """
         self._prepare_depths()
+        night = min(max(self.hour - (len(self.lights) - 2), 0.0), 1.0)
+        self._moment = self.travel, self.climb, self.time, night
         pan_x = min(max(MARGIN + round(self.camera.x / STEP), 0), 2 * MARGIN)
         pan_y = min(max(MARGIN + round(self.camera.y / STEP), 0), 2 * MARGIN)
         rows = slice(pan_y, pan_y + self.size[1])
         for left in range(0, self.size[0], BAND):
+            if left == BAND * round(self.size[0] / BAND / 2):
+                yield
             right = min(left + BAND, self.size[0])
             columns = slice(pan_x + left, pan_x + right)
             # The sky above the wave is only copied
@@ -349,14 +360,15 @@ class WaveWater:
             self.colors[left:right, dry:] = band
 
     def _compute_band(self, window) -> np.ndarray:
+        travel, climb, time, night = self._moment
         angle = self.angle_map[window]
         nearness = self.distance[window] * self.inverse.take(angle)  # 1 / depth
         np.maximum(nearness, 0.004, out=nearness)
         step = np.minimum(nearness * 110, 255).astype(np.intp)
-        u = (1 / nearness + np.float32(self.travel % 64)) * np.float32(ALONG)
-        v = self.length.take(angle) + np.float32(self.climb % TEXTURE)
+        u = (1 / nearness + np.float32(travel % 64)) * np.float32(ALONG)
+        v = self.length.take(angle) + np.float32(climb % TEXTURE)
         first = self._texels(u, v)
-        flow = np.float32(70 * self.time % TEXTURE)
+        flow = np.float32(70 * time % TEXTURE)
         second = self._texels(np.float32(1.5) * u, np.float32(1.5) * v + flow)
         veins, ripples = self.textures
         wavelets = ripples.take(second).astype(np.int16)
@@ -366,7 +378,6 @@ class WaveWater:
         light = self.light.take(angle) + self.glow.take(step)
         light += (self.glitter[window] * wavelets) >> 5
         trail = self.trail.take(first) * self.recent.take(step)
-        night = min(max(self.hour - (len(self.lights) - 2), 0.0), 1.0)
         light += (trail * np.float32(18 + 34 * night)).astype(np.int16)
         relief += (trail * np.float32(80 - 66 * night)).astype(np.int16)
         relief += self.foam.take(np.maximum(below, 0))  # Under the lip
@@ -376,10 +387,26 @@ class WaveWater:
         np.copyto(colors, self.sky[window], where=below <= 0)
         return colors
 
-    def draw(self) -> None:
+    def _render(self) -> Iterator[None]:
+        """New picture of the water, in two steps, or three when the colors change"""
+        self._start = self.time
+        shown = self._shown_hour
         self._set_hour()
+        if self._shown_hour != shown:
+            yield
         self._shape()
-        self._compute()
+        yield from self._compute()
         pygame.surfarray.blit_array(self.small, self.colors)
         pygame.transform.smoothscale(self.small, self.large.get_size(), self.large)
+
+    def draw(self) -> None:
+        """One step at each frame: the whole picture would take too long"""
+        if self.time - self._start > MAX_AGE:  # First picture, or after a pause
+            for _ in self._render():
+                pass
+            self._work = None
+        else:
+            self._work = self._work or self._render()
+            if next(self._work, DONE) is DONE:
+                self._work = None
         self.screen.blit(self.large, (0, 0))
