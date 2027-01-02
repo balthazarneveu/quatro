@@ -7,13 +7,23 @@ from quatro.control.camera.fake import FakeBody
 from quatro.games.rocket import RocketScene
 from quatro.games.rocket_world import (
     ASTEROID,
+    ASTRONAUT,
     BOOST,
+    BOOSTER,
+    COMET,
+    DOCKED,
+    DOCKED_Y,
     FINALE,
+    JUPITER,
+    MARS,
     MAX_X,
+    MOON,
+    SATURN,
     SHOWER,
     SPACE_REACHED,
     STAR,
     TAKE_OFF,
+    TANK,
     WIDTH,
     Flight,
     Thing,
@@ -50,9 +60,32 @@ def test_take_off_alone():
 
 
 def test_all_the_stages():
-    events = fly(Flight(60, 12), 61)
-    for stage in (TAKE_OFF, SPACE_REACHED, SHOWER, FINALE):
-        assert events.count(stage) == 1
+    for arms in (0.0, 1.0):
+        flight = Flight(60, 12)
+        events = fly(flight, 61, arms=arms)
+        stages = (TAKE_OFF, SPACE_REACHED, BOOSTER, TANK, SHOWER, FINALE, DOCKED)
+        assert [event for event in events if event in stages] == list(stages)
+        assert ASTRONAUT in events
+        assert flight.y == DOCKED_Y and flight.x == pytest.approx(WIDTH / 2, abs=3)
+
+
+@pytest.mark.parametrize("duration", [60, 110])
+def test_planets_in_the_right_order(duration):
+    flight, kinds = Flight(duration, 12), []
+    while not flight.finale:
+        flight.update(DT)
+        kinds += [m.kind for m in flight.landmarks if m.kind not in kinds]
+    assert kinds == [MOON, MARS, JUPITER, SATURN, COMET]
+
+
+def test_stars_are_visible_in_advance():
+    """Even with the boost, the child has 2.5 seconds to react"""
+    flight = Flight(60, 12)
+    fly(flight, 15, arms=1.0)
+    star = Thing(STAR, WIDTH / 2, 0)
+    flight.things = [star]
+    fly(flight, 2.4, arms=1.0)
+    assert star.y < flight.y
 
 
 def test_boost_is_faster():
@@ -61,13 +94,13 @@ def test_boost_is_faster():
         fly(flight, 3, arms=1.0)
     fly(slow, 5)
     assert BOOST in fly(fast, 5, arms=1.0) or fast.boosting
-    assert fast.altitude > 1.4 * slow.altitude
+    assert fast.altitude > 1.25 * slow.altitude
 
 
 def test_follows_the_player():
     flight = Flight(60, 12)
     fly(flight, 3, arms=1.0)
-    fly(flight, 2, side=1.0)
+    fly(flight, 3, side=1.0)
     assert flight.x == pytest.approx(WIDTH / 2 + MAX_X, abs=10)
 
 
@@ -118,7 +151,7 @@ def test_autopilot(short):
     scene = RocketScene(pygame.Surface((180, 320)), body, short=short)
     play(scene, body)
     assert scene.won and scene.stars == 3
-    assert scene.view.awake
+    assert scene.view.glow == 1.0
     assert scene.flight.collected >= 0.8 * scene.flight.goal
 
 
@@ -126,7 +159,7 @@ def test_idle_player_finishes():
     body = FakeBody()
     scene = RocketScene(pygame.Surface((180, 320)), body, short=True)
     assert play(scene, body, autopilot=False) < 90
-    assert scene.won and scene.view.awake
+    assert scene.won and scene.view.glow == 1.0
 
 
 def test_player_leaves_and_comes_back():

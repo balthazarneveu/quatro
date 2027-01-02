@@ -1,4 +1,4 @@
-"""Simulation of a rocket going up through the sky, then in space. No graphics here.
+"""Simulation of a space shuttle: launch pad, clouds, planets, space station. No graphics.
 
 Lengths are in pixels of a screen of 720x1280, y goes down. The duration is fixed: using
 the boost is fun, and brings more stars.
@@ -7,43 +7,68 @@ the boost is fun, and brings more stars.
 import math
 import random
 from dataclasses import dataclass
-from typing import List
+from typing import List, Optional
 
 from quatro.engine.smoothing import SmoothFollower
 
 WIDTH, HEIGHT = 720, 1280
-ROCKET_Y, BOOST_RISE = 850.0, 130.0
-START_Y = 745.0
-MAX_X = 265.0  # From the center
-SPEED, BOOST_SPEED = 330.0, 330.0  # pixels per second, the second one is added
+START_Y = 760.0  # Of the center of the shuttle
+SHUTTLE_Y, BOOST_RISE = 900.0, 50.0
+MAX_X = 260.0  # From the center
+SPEED, BOOST_SPEED = 225.0, 125.0  # pixels per second, the second one is added
 POWER_DURATION = 2.4  # seconds with both arms up before the take-off
 AUTOMATIC_DELAY = 5.0  # The engine starts alone when nothing happens
-SPACE = 0.34  # Progress when the sky becomes dark
-SHOWER_START, SHOWER_END = 0.7, 0.84  # Shooting stars everywhere
-FINALE_DURATION = 6.0  # seconds: the constellation fills the sky
+DECK_ALTITUDE = 24.0  # Of the thick clouds, multiplied by the duration
+DECK_HALF = 400.0  # Half of their height
+BOOSTERS_TIME, TANK_TIME = 1.2, 5.0  # seconds in space, when they are dropped
+FINALE_DURATION = 10.0  # seconds
+APPROACH_TIME, DOCKING_TIME = 2.8, 6.6  # seconds, since the beginning of the finale
+STATION_Y, DOCKED_Y = 400.0, 672.0
 COLLECT_DISTANCE, MAGNET_DISTANCE = 88.0, 165.0
-STAR_STEP = 105.0  # Between the stars of a line
-COMBO_DELAY = 1.0
-NUM_PLANETS = 6
+STAR_STEP, LINE_GAP = 96.0, 310.0  # Between the stars of a line, between the lines
+COMBO_DELAY = 1.2
+STARS_PER_SECOND = 1.5  # To build the whole station
 
-STAR, CLOUD, PLANET, ASTEROID, ALIEN, BIRD = (
+STAR, CLOUD, GULL, SATELLITE, ASTRONAUT, ASTEROID, PEBBLE, BOOSTER, TANK = (
     "star",
     "cloud",
-    "planet",
+    "gull",
+    "satellite",
+    "astronaut",
     "asteroid",
-    "alien",
-    "bird",
+    "pebble",  # Small asteroid, far away
+    "booster",
+    "tank",
 )
+MOON, MARS, JUPITER, SATURN, COMET = "moon", "mars", "jupiter", "saturn", "comet"
 # Other events returned by Flight.update. Meeting something: its kind
-TAKE_OFF, SPACE_REACHED, BOOST, SHOWER, HINT, FINALE, POINT = (
+TAKE_OFF, SPACE_REACHED, BOOST, SHOWER, HINT, FINALE, DOCKED, POINT = (
     "take_off",
     "space",
     "boost",
     "shower",
     "hint",
     "finale",
+    "docked",
     "point",
 )
+# The order of the travel: moment of the journey in space (0 to 1), kind, x, half height
+LANDMARKS = (
+    (0.10, MOON, 545, 235),
+    (0.27, MARS, 165, 160),
+    (0.43, JUPITER, 590, 320),
+    (0.62, SATURN, 300, 270),
+    (0.80, COMET, 560, 260),
+)
+CROSSING = 0.27  # Part of the journey to go through the screen
+ENCOUNTERS = ((0.03, SATELLITE), (0.13, SATELLITE), (0.26, ASTRONAUT), (0.6, SATELLITE))
+FIELD_START, FIELD_END = 0.35, 0.52  # Asteroids
+SHOWER_START = 0.84  # Shooting stars around the comet
+
+
+def ease(ratio: float) -> float:
+    ratio = min(max(ratio, 0.0), 1.0)
+    return ratio * ratio * (3 - 2 * ratio)
 
 
 @dataclass
@@ -51,24 +76,34 @@ class Thing:
     kind: str
     x: float
     y: float
-    depth: float = 1.0  # Speed relative to the rocket: small when it is far away
+    depth: float = 1.0  # Speed relative to the shuttle: small when it is far away
     variant: int = 0
     velocity: float = 0.0  # Sideways
+    angle: float = 0.0  # degrees
     spin: float = 0.0
-    happy: float = 0.0  # Remaining time
     met: bool = False
     age: float = 0.0
+
+
+@dataclass
+class Landmark:
+    """Planet or comet, behind everything"""
+
+    kind: str
+    x: float
+    y: float
+    size: float  # Half of its height
 
 
 class Flight:
     def __init__(self, duration: float, points: int):
         """
         Args:
-            points: of the constellation to draw
+            points: parts of the space station to build with the stars
         """
         self.duration = duration
         self.points = points
-        self.goal = max(points, round(2.3 * duration))
+        self.goal = max(points, round(STARS_PER_SECOND * (duration - 15)))
         self.time = 0.0
         self.power = 0.0  # Of the engine before the take-off
         self.waiting = 0.0
@@ -78,37 +113,70 @@ class Flight:
         self.unused_boost = 0.0
         self.altitude = 0.0
         self.speed = 0.0
-        self.x = WIDTH / 2
-        self.y = START_Y
+        self.x, self.y = WIDTH / 2, START_Y
         self.velocity_x = 0.0
         self.wobble = 0.0  # Remaining time, after a bump
         self.push = 0.0  # Sideways
+        self.has_boosters = self.has_tank = True
         self.things: List[Thing] = []
+        self.landmarks: List[Landmark] = []
         self.collected = 0
         self.combo = 0
         self.combo_age = COMBO_DELAY
         self.idle = 0.0
-        self.finale = False
-        self.in_space = self.in_shower = False
-        self._next_stars = 250.0
-        self._next_scenery = 0.0
-        self._next_planet = self._next_friend = 0.0
-        self._planet = random.randrange(NUM_PLANETS)
-        self._side = random.choice((-1, 1))
+        self.space_start: Optional[float] = None  # Time above the clouds
+        self.in_shower = self.docked = False
+        self._gifts: List[Thing] = []  # Stars given by the astronaut
+        self._next_landmark = self._next_encounter = 0
+        self._next_stars = 150.0
+        self._next_cloud = self._next_rock = 0.0
+        self._line_x = WIDTH / 2  # Of the last stars
         self._follower = SmoothFollower(0.24)
-
-    @property
-    def progress(self) -> float:
-        return min(self.time / self.duration, 1.0)
+        for index in range(4):
+            self.things.append(
+                Thing(GULL, 60 + 62 * index, 330 + 34 * (index % 3), 0.5, index, 26)
+            )
 
     @property
     def lit_points(self) -> int:
-        """Of the constellation"""
+        """Parts of the station"""
         return min(self.points, self.points * self.collected // self.goal)
 
     @property
     def done(self) -> bool:
         return self.time >= self.duration
+
+    @property
+    def in_space(self) -> bool:
+        return self.space_start is not None
+
+    @property
+    def finale_time(self) -> float:
+        """Negative before"""
+        return self.time - self.duration + FINALE_DURATION
+
+    @property
+    def finale(self) -> bool:
+        return self.finale_time > 0
+
+    @property
+    def space_time(self) -> float:
+        return self.time - self.space_start if self.in_space else 0.0
+
+    @property
+    def journey_duration(self) -> float:
+        start = self.space_start if self.in_space else 0.0
+        return self.duration - FINALE_DURATION - start
+
+    @property
+    def journey(self) -> float:
+        """0 above the clouds, 1 near the station"""
+        return min(self.space_time / self.journey_duration, 1.0)
+
+    @property
+    def deck_y(self) -> float:
+        """Middle of the thick clouds between the sky and the space"""
+        return self.altitude - DECK_ALTITUDE * self.duration - DECK_HALF
 
     def update(
         self, dt: float, side: float = 0.0, arms: float = 0.0, playing: bool = True
@@ -123,23 +191,27 @@ class Flight:
         events: List[str] = []
         self.wobble = max(0.0, self.wobble - dt)
         if playing:
+            in_finale = self.finale
             self.time += dt
-            self._steer(dt, side)
-            if not self.flying:
+            if self.finale and not in_finale:
+                events.append(FINALE)
+            if self.flying:
+                self._steer(dt, side)
+            else:
                 self._warm_up(dt, arms, events)
         if self.flying:
             self._fly(dt, arms if playing else 0.0, events)
             if playing and not self.finale:
+                self._change_stage(events)
                 self._create_things()
-            self._move_things(dt, playing and not self.finale, events)
+        self._move_things(dt, playing and not self.finale, events)
+        self._move_landmarks(dt)
         return events
 
     def _steer(self, dt: float, side: float) -> None:
-        reach = MAX_X if self.flying else 60.0
         self.push *= math.exp(-3 * dt)
+        reach = MAX_X * (1 - ease(self.finale_time / APPROACH_TIME))
         target = WIDTH / 2 + min(max(side, -1.0), 1.0) * reach + self.push
-        if self.finale:
-            target = WIDTH / 2 + 0.2 * (target - WIDTH / 2)
         x = self._follower.update(self.x, target, dt)
         self.velocity_x = (x - self.x) / dt if dt > 0 else 0.0
         self.x = x
@@ -160,7 +232,7 @@ class Flight:
             events.append(TAKE_OFF)
 
     def _fly(self, dt: float, arms: float, events: List[str]) -> None:
-        least = 0.55 if self.in_shower else 0.0
+        least = 0.5 if self.in_shower else 0.0
         target = 0.0 if self.finale else max(arms, least)
         delay = 0.25 if target > self.boost else 0.6
         self.boost += (target - self.boost) * min(1.0, dt / delay)
@@ -168,86 +240,123 @@ class Flight:
         if boosting and not self.boosting:
             events.append(BOOST)
         self.boosting = boosting
-        self.unused_boost = 0.0 if boosting else self.unused_boost + dt
+        self.unused_boost = 0.0 if boosting or self.finale else self.unused_boost + dt
         if self.unused_boost > 11:
             self.unused_boost = 0.0
             events.append(HINT)
-        target = SPEED + BOOST_SPEED * self.boost
-        if self.finale:
-            target = 110.0
+        target = 60.0 if self.finale else SPEED + BOOST_SPEED * self.boost
         self.speed += (target - self.speed) * min(1.0, 1.8 * dt)
         self.altitude += self.speed * dt
-        y = ROCKET_Y - BOOST_RISE * self.boost + (190 if self.finale else 0)
-        self.y += (y - self.y) * min(1.0, 2.2 * dt)
-        self._change_stage(events)
+        approach = (self.finale_time - APPROACH_TIME) / (DOCKING_TIME - APPROACH_TIME)
+        if approach > 0:
+            self.y += (DOCKED_Y - self.y) * ease(approach) ** 2 * min(1.0, 9 * dt)
+            if approach >= 1:
+                self.y = DOCKED_Y
+                if not self.docked:
+                    self.docked = True
+                    events.append(DOCKED)
+        else:
+            y = SHUTTLE_Y - BOOST_RISE * self.boost
+            self.y += (y - self.y) * min(1.0, 1.5 * dt)
 
     def _change_stage(self, events: List[str]) -> None:
-        progress = self.progress
-        if not self.in_space and progress > SPACE:
-            self.in_space = True
-            events.append(SPACE_REACHED)
-        shower = SHOWER_START < progress < SHOWER_END
-        if shower and not self.in_shower:
+        if not self.in_space:
+            if self.deck_y > self.y:
+                self.space_start = self.time
+                events.append(SPACE_REACHED)
+            return
+        if self.has_boosters and self.space_time > BOOSTERS_TIME:
+            self.has_boosters = False
+            for side in (-1, 1):
+                booster = Thing(BOOSTER, self.x, self.y, 0.42, side, side * 62)
+                booster.spin = side * 17
+                self.things.append(booster)
+            events.append(BOOSTER)
+        if self.has_tank and self.space_time > TANK_TIME:
+            self.has_tank = False
+            side = 1 if self.x < WIDTH / 2 else -1
+            tank = Thing(TANK, self.x, self.y, 0.42, 0, side * 48, spin=side * 13)
+            self.things.append(tank)
+            events.append(TANK)
+        if not self.in_shower and self.journey > SHOWER_START:
+            self.in_shower = True
             events.append(SHOWER)
-        self.in_shower = shower
-        if not self.finale and self.time > self.duration - FINALE_DURATION:
-            self.finale = True
-            events.append(FINALE)
 
     # Things on the way
 
     def _create_things(self) -> None:
         if self.altitude > self._next_stars:
             self._next_stars = self.altitude + self._add_stars()
-        if self.altitude > self._next_scenery and not self.in_space:
-            self._next_scenery = self.altitude + random.uniform(250, 420)
-            x = random.choice((random.uniform(0, 190), random.uniform(530, 720)))
-            depth = random.uniform(0.65, 1.0)
-            cloud = Thing(CLOUD, x, -160, depth, random.randrange(3))
-            self.things.append(cloud)
-        if self.in_shower:
+        if self.altitude > self._next_cloud and self.deck_y < -900:
+            self._next_cloud = self.altitude + random.uniform(190, 330)
+            x = random.choice((random.uniform(0, 170), random.uniform(550, 720)))
+            depth = random.uniform(0.6, 1.0)
+            self.things.append(Thing(CLOUD, x, -160, depth, random.randrange(3)))
+        if not self.in_space:
             return
-        if self.in_space and self.altitude > self._next_planet:
-            self._next_planet = self.altitude + random.uniform(1250, 1500)
-            self._planet += 1
-            self._side = -self._side
-            x = WIDTH / 2 + self._side * random.uniform(215, 265)
-            variant = self._planet % NUM_PLANETS
-            self.things.append(Thing(PLANET, x, -200, 0.62, variant))
-        if self.altitude > self._next_friend and self.altitude > 1500:
-            self._next_friend = self.altitude + random.uniform(1500, 2000)
-            self._add_friend()
+        journey = self.journey
+        index = self._next_landmark
+        if index < len(LANDMARKS) and journey > LANDMARKS[index][0]:
+            _, kind, x, size = LANDMARKS[index]
+            self.landmarks.append(Landmark(kind, x, -size, size))
+            self._next_landmark += 1
+        index = self._next_encounter
+        if index < len(ENCOUNTERS) and journey > ENCOUNTERS[index][0]:
+            self._add_encounter(ENCOUNTERS[index][1], index)
+            self._next_encounter += 1
+        if FIELD_START < journey < FIELD_END and self.altitude > self._next_rock:
+            self._add_rocks()
 
     def _add_stars(self) -> float:
-        """A line, a wave or a heart... Returns the distance before the following ones"""
+        """A line or a wave. Returns the distance before the following ones"""
         if self.in_shower:
-            x = WIDTH / 2 + random.uniform(-250, 250)
-            self.things.append(Thing(STAR, x, -60, 1.0, random.randrange(4)))
-            return 62.0
+            x = WIDTH / 2 + random.uniform(-230, 230)
+            self.things.append(Thing(STAR, x, -60))
+            return 74.0
         count = 5
         start = random.uniform(-200, 200)
         amplitude = random.choice((0, 90, 150)) * random.choice((-1, 1))
         for index in range(count):
             x = WIDTH / 2 + start + amplitude * math.sin(index * 0.75)
             x = min(max(x, 100), WIDTH - 100)
-            star = Thing(STAR, x, -60 - index * STAR_STEP, 1.0, index % 4)
-            self.things.append(star)
-        return count * STAR_STEP + 480
+            self._line_x = x
+            self.things.append(Thing(STAR, x, -60 - index * STAR_STEP))
+        return count * STAR_STEP + LINE_GAP
 
-    def _add_friend(self) -> None:
-        direction = random.choice((-1, 1))
-        x = WIDTH / 2 - direction * 460
-        if not self.in_space:
-            self.things.append(Thing(BIRD, x, 120, 0.35, 0, direction * 150))
-        elif random.random() < 0.5:
-            self.things.append(Thing(ALIEN, x, 130, 0.45, 0, direction * 120))
+    def _add_encounter(self, kind: str, index: int) -> None:
+        direction = 1 if index % 2 else -1
+        x = WIDTH / 2 - direction * 470
+        if kind == ASTRONAUT:
+            self.things.append(Thing(ASTRONAUT, x, 130, 0.3, 0, direction * 62))
         else:
-            x = WIDTH / 2 + random.uniform(-190, 190)
-            asteroid = Thing(
-                ASTEROID, x, -120, 0.9, random.randrange(2), direction * 14
+            self.things.append(
+                Thing(SATELLITE, x, 150, 0.36, index % 3 % 2, direction * 88)
             )
-            asteroid.spin = direction * 40
-            self.things.append(asteroid)
+
+    def _add_rocks(self) -> None:
+        """A big one, away from the stars, and small ones far away"""
+        self._next_rock = self.altitude + random.uniform(260, 340)
+        x = random.uniform(40, 190)
+        x = x if self._line_x > WIDTH / 2 else WIDTH - x
+        spin = random.choice((-1, 1)) * random.uniform(20, 45)
+        variant = random.randrange(3)
+        self.things.append(Thing(ASTEROID, x, -120, 0.95, variant, spin=spin))
+        for _ in range(4):
+            x, y = random.uniform(0, WIDTH), random.uniform(-260, -60)
+            depth = random.uniform(0.35, 0.7)
+            variant = random.randrange(3)
+            self.things.append(Thing(PEBBLE, x, y, depth, variant, spin=-spin))
+
+    def _move_landmarks(self, dt: float) -> None:
+        for landmark in self.landmarks:
+            distance = HEIGHT + 2 * landmark.size
+            speed = distance / (CROSSING * self.journey_duration)
+            landmark.y += speed * (0.85 + 0.35 * self.boost) * dt
+            if landmark.kind == COMET:
+                landmark.x -= 0.28 * speed * dt
+            if self.finale:  # Makes room for the station
+                landmark.y += 260 * dt
+        self.landmarks = [m for m in self.landmarks if m.y < HEIGHT + m.size]
 
     def _move_things(self, dt: float, playing: bool, events: List[str]) -> None:
         self.combo_age += dt
@@ -258,10 +367,10 @@ class Flight:
         kept = []
         for thing in self.things:
             thing.age += dt
-            thing.happy = max(0.0, thing.happy - dt)
+            thing.angle += thing.spin * dt
             thing.y += self.speed * thing.depth * dt
             thing.x += thing.velocity * dt
-            if self.finale:  # Makes room for the constellation
+            if self.finale:
                 thing.y += 420 * dt
             if thing.y > HEIGHT + 260 or abs(thing.x - WIDTH / 2) > 620:
                 continue
@@ -274,13 +383,11 @@ class Flight:
                     ratio = min(1.0, 7 * dt)
                     thing.x += (self.x - thing.x) * ratio
                     thing.y += (self.y - thing.y) * ratio
-            elif playing:
+            elif playing and not thing.met:
                 self._meet(thing, distance, events)
             kept.append(thing)
         self.things = kept + self._gifts
         self._gifts = []
-
-    _gifts: List[Thing] = []  # Stars given by the aliens
 
     def _take_star(self, events: List[str]) -> None:
         before = self.lit_points
@@ -292,30 +399,22 @@ class Flight:
             events.append(POINT)
 
     def _meet(self, thing: Thing, distance: float, events: List[str]) -> None:
-        if thing.kind == PLANET and abs(thing.y - self.y) < 420:
-            thing.happy = 0.5
-            if not thing.met:
+        if thing.kind in (SATELLITE, ASTRONAUT):
+            if 60 < thing.x < WIDTH - 60 and thing.y > self.y - 560:
                 thing.met = True
-                events.append(PLANET)
-        elif thing.met:
-            return
-        elif thing.kind in (ALIEN, BIRD) and abs(thing.y - self.y) < 480:
-            if 0 < thing.x < WIDTH:
-                thing.met = True
-                thing.happy = 3.0
                 events.append(thing.kind)
-                self._gifts = [
-                    Thing(STAR, thing.x + 70 * i, thing.y - 40 * (i % 2), 0.8, i % 4)
-                    for i in (-1, 0, 1)
-                ]
-        elif thing.kind == ASTEROID and distance < 125:
+                if thing.kind == ASTRONAUT:
+                    self._gifts = [
+                        Thing(STAR, thing.x + 90 * i, thing.y - 150 - 40 * (i == 0))
+                        for i in (-1, 0, 1)
+                    ]
+        elif thing.kind == ASTEROID and distance < 118:
             thing.met = True
-            thing.happy = 2.0
             direction = 1 if thing.x > self.x else -1
-            thing.velocity = direction * 260
-            thing.spin = direction * 260
-            self.push = -direction * 150
-            self.wobble = 1.0
+            thing.velocity = direction * 210
+            thing.spin = direction * 120
+            self.push = -direction * 120
+            self.wobble = 0.8
             events.append(ASTEROID)
 
     def give_point(self) -> bool:

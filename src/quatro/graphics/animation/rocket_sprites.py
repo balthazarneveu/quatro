@@ -1,521 +1,34 @@
-"""Images of the rocket, of the planets and of the constellations."""
+"""Images of the space shuttle, of the planets and of the space station."""
 
 import math
 import random
-from dataclasses import dataclass
 from typing import Callable, List, Sequence, Tuple
 
+import cv2
+import numpy as np
 import pygame
 
 from quatro.graphics.animation.unicorn_sprites import (
     WHITE,
     create_soft_canvas,
+    create_star,
     draw_stroke,
     mix,
     smooth_curve,
-    star_points,
 )
 from quatro.graphics.canvas import Canvas, vertical_gradient
 
-INK = (34, 26, 84)
-RED, DARK_RED = (255, 82, 108), (206, 44, 92)
-METAL, METAL_SHADE = (246, 248, 255), (196, 206, 244)
-CYAN, YELLOW, PINK = (84, 232, 255), (255, 216, 84), (255, 130, 190)
-FUR, LIGHT_FUR = (255, 168, 84), (255, 232, 200)
-STAR_COLORS = (YELLOW, (120, 244, 220), (255, 150, 210), (176, 170, 255))
-HAPPY, WOW, BLINK = "happy", "wow", "blink"
-ROCKET_SIZE = (230, 320)
-NOZZLE = 122  # Below the center
+INK = (30, 34, 66)
+TILES, STEEL = (44, 48, 66), (150, 158, 182)
+PAPER, PAPER_SHADE = (250, 251, 255), (204, 212, 232)
+ORANGE, ORANGE_SHADE, ORANGE_LIGHT = (232, 124, 52), (190, 88, 40), (250, 164, 92)
+GOLD = (255, 210, 84)
+SHUTTLE_SIZE = (230, 400)
+NOZZLE, BOOSTER_NOZZLE = 112, (50, 124)  # Relative to the center
+ORBITER, WITH_TANK, FULL = range(3)
+LIGHT = np.array((-0.62, -0.42, 0.66), dtype=np.float32)  # From the left, everywhere
 
-
-def _cat_smile(x: float, y: float, half: float) -> list:
-    """Two arcs under the nose. y: of the top"""
-    ratios = [step / 16 - 1 for step in range(33)]
-    return [
-        (x + half * ratio, y + half * 0.62 * abs(math.sin(math.pi * ratio)))
-        for ratio in ratios
-    ]
-
-
-def _draw_cat(canvas: Canvas, x: float, y: float, mood: str) -> None:
-    """Pilot behind the window"""
-    for side in (-1, 1):
-        ear = [(x + side * 32, y - 8), (x + side * 29, y - 43), (x + side * 6, y - 26)]
-        canvas.polygon(ear, FUR, outlined=False)
-        ear = [
-            (x + side * 27, y - 18),
-            (x + side * 26, y - 34),
-            (x + side * 14, y - 25),
-        ]
-        canvas.polygon(ear, PINK, outlined=False)
-    canvas.ellipse(x, y + 2, 72, 60, FUR, outlined=False)
-    for dx in (-9, 0, 9):
-        canvas.line((x + dx, y - 27), (x + dx * 0.8, y - 17), (224, 124, 50), 4)
-    canvas.ellipse(x, y + 14, 42, 28, LIGHT_FUR, outlined=False)
-    for side in (-1, 1):
-        eye = x + side * 18
-        if mood == BLINK:
-            points = smooth_curve([(eye - 7, y), (eye, y - 5), (eye + 7, y)], 5)
-            draw_stroke(canvas, points, INK, 4)
-        else:
-            size = 1.2 if mood == WOW else 1.0
-            canvas.ellipse(eye, y - 1, 13 * size, 17 * size, INK, outlined=False)
-            canvas.ellipse(eye - 2, y - 5, 6, 6, WHITE, outlined=False)
-        canvas.ellipse(x + side * 28, y + 12, 12, 8, PINK, outlined=False)
-    canvas.ellipse(x, y + 8, 9, 6, (230, 90, 120), outlined=False)
-    if mood == WOW:
-        canvas.ellipse(x, y + 20, 15, 15, (190, 50, 90), outlined=False)
-        canvas.ellipse(x, y + 24, 9, 6, PINK, outlined=False)
-    else:
-        draw_stroke(canvas, _cat_smile(x, y + 13, 9), INK, 3)
-
-
-def create_rocket(mood: str) -> pygame.Surface:
-    canvas = Canvas(*ROCKET_SIZE, outline=INK, border=5)
-    for side in (-1, 1):
-        fin = [(side * 46, 22), (side * 84, 62), (side * 96, 124), (side * 74, 112)]
-        fin.append((side * 40, 100))
-        canvas.polygon(smooth_curve(fin, 6, closed=True), RED if side < 0 else DARK_RED)
-    canvas.box(0, 110, 62, 24, (120, 124, 176), 7)
-    body = [(0, -142), (34, -104), (60, -40), (64, 30), (46, 92), (22, 106)]
-    body += [(-x, y) for x, y in reversed(body[1:])]
-    outline = smooth_curve(body, 8, closed=True)
-    canvas.polygon(outline, METAL)
-
-    def inside(points, color) -> None:
-        canvas.polygon(points, color, outlined=False)
-
-    shade = [(0, -138), (34, -104), (60, -40), (64, 30), (46, 92), (22, 104)]
-    shade += [(34, 60), (42, 0), (34, -60)]
-    inside(smooth_curve(shade, 8, closed=True), METAL_SHADE)
-    nose = [point for point in outline if point[1] < -84]
-    inside(nose, RED)
-    dark = [(x, y) for x, y in nose if x >= 4] + [(18, -86), (8, -120)]
-    inside(dark, DARK_RED)
-    canvas.ellipse(-14, -108, 9, 24, (255, 180, 190), 25, outlined=False)
-    for x, y in ((-42, 66), (-20, 76), (0, 79), (20, 76), (42, 66)):  # Rivets
-        canvas.ellipse(x, y, 8, 8, (164, 172, 226), outlined=False)
-    canvas.ellipse(0, -12, 94, 94, YELLOW)
-    canvas.ellipse(0, -12, 78, 78, (54, 70, 168), outlined=False)
-    window = pygame.Surface(canvas.image.get_size(), pygame.SRCALPHA)
-    scene = Canvas(*ROCKET_SIZE)
-    _draw_cat(scene, 0, -2, mood)
-    mask = Canvas(*ROCKET_SIZE)
-    mask.ellipse(0, -12, 78, 78, WHITE, outlined=False)
-    window.blit(scene.image, (0, 0))
-    window.blit(mask.image, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
-    canvas.image.blit(window, (0, 0))
-    points = smooth_curve([(-29, -22), (-22, -36), (-9, -43)], 6)
-    draw_stroke(canvas, points, WHITE, 6)
-    points = [(x, y + 52) for x, y in star_points(13, 0.5)]
-    canvas.polygon(points, YELLOW, outlined=False)
-    return canvas.get()
-
-
-# Planets
-
-
-def _draw_planet_face(canvas: Canvas, mood: str, scale: float) -> None:
-    for side in (-1, 1):
-        x = side * 34 * scale
-        if mood == BLINK:  # Asleep
-            points = [(x - 14 * scale, 0), (x, 8 * scale), (x + 14 * scale, 0)]
-            draw_stroke(canvas, smooth_curve(points, 6), INK, 6 * scale)
-        elif mood == HAPPY:
-            points = [(x - 14 * scale, 4), (x, -11 * scale), (x + 14 * scale, 4)]
-            draw_stroke(canvas, smooth_curve(points, 6), INK, 7 * scale)
-        else:
-            canvas.ellipse(x, 0, 22 * scale, 29 * scale, INK, outlined=False)
-            canvas.ellipse(
-                x - 4 * scale, -6 * scale, 9 * scale, 10 * scale, WHITE, 0, 0
-            )
-            canvas.ellipse(x + 4 * scale, 7 * scale, 5 * scale, 5 * scale, WHITE, 0, 0)
-        cheek = side * 58 * scale, 22 * scale
-        canvas.ellipse(*cheek, 27 * scale, 17 * scale, PINK, outlined=False)
-    if mood == HAPPY:
-        mouth = [(-20 * scale, 20 * scale), (20 * scale, 20 * scale)]
-        mouth += [(13 * scale, 38 * scale), (0, 44 * scale), (-13 * scale, 38 * scale)]
-        canvas.polygon(mouth, (164, 40, 92), outlined=False)
-        canvas.ellipse(0, 37 * scale, 18 * scale, 10 * scale, PINK, outlined=False)
-    else:
-        points = [(-12 * scale, 24 * scale), (0, 32 * scale), (12 * scale, 24 * scale)]
-        draw_stroke(canvas, smooth_curve(points, 6), INK, 5 * scale)
-
-
-def _stripes(canvas: Canvas, radius: float) -> None:
-    for y, height, color in (
-        (-62, 26, (255, 190, 120)),
-        (-22, 18, (255, 226, 150)),
-        (40, 30, (255, 176, 112)),
-        (84, 22, (255, 226, 150)),
-    ):
-        canvas.ellipse(0, y, 2.3 * radius, height, color, outlined=False)
-
-
-def _sprinkles(canvas: Canvas, radius: float) -> None:
-    """Like a doughnut"""
-    icing = []
-    for step in range(24):
-        angle = math.pi * step / 12
-        length = radius * (0.86 + 0.07 * math.sin(6 * angle))
-        icing.append((length * math.cos(angle), length * math.sin(angle) - 8))
-    canvas.polygon(smooth_curve(icing, 4, closed=True), (255, 122, 190), outlined=False)
-    generator = random.Random(3)
-    colors = (YELLOW, CYAN, WHITE, (150, 255, 170), (170, 130, 255))
-    for index in range(26):
-        angle = 2.4 * index
-        length = radius * (0.45 + 0.34 * (index % 5) / 4)
-        x, y = length * math.cos(angle), length * math.sin(angle) - 8
-        if abs(x) < 76 and -22 < y < 50:
-            continue  # The face
-        turn = generator.uniform(0, math.pi)
-        dx, dy = 8 * math.cos(turn), 8 * math.sin(turn)
-        color = colors[index % len(colors)]
-        draw_stroke(canvas, [(x - dx, y - dy), (x + dx, y + dy)], color, 7)
-
-
-def _continents(canvas: Canvas, radius: float) -> None:
-    green = (104, 228, 150)
-    for points in (
-        [(-110, -50), (-66, -92), (-20, -84), (-30, -50), (-72, -34), (-92, 6)],
-        [(40, -104), (94, -70), (112, -24), (74, -34), (52, -64)],
-        [(-70, 70), (-22, 58), (36, 72), (22, 104), (-36, 112)],
-        [(84, 34), (116, 20), (100, 74), (74, 66)],
-    ):
-        canvas.polygon(smooth_curve(points, 6, closed=True), green, outlined=False)
-    for x, y, width in ((-60, -66, 62), (70, -52, 54), (10, 88, 70)):
-        canvas.ellipse(x, y, width, 15, WHITE, outlined=False)
-        canvas.ellipse(x + 12, y - 8, width * 0.5, 15, WHITE, outlined=False)
-
-
-def _craters(canvas: Canvas, radius: float) -> None:
-    for x, y, size in (
-        (-66, -56, 44),
-        (42, -80, 30),
-        (84, -20, 36),
-        (-88, 26, 28),
-        (52, 78, 46),
-        (-36, 84, 30),
-        (-8, -92, 20),
-    ):
-        canvas.ellipse(x, y, size, size * 0.9, (132, 112, 232), outlined=False)
-        canvas.ellipse(x + 3, y + 3, size * 0.8, size * 0.7, (150, 132, 246), 0, 0)
-
-
-def _swirls(canvas: Canvas, radius: float) -> None:
-    for index in range(7):
-        y = -96 + index * 32
-        points = [
-            (-130 + 20 * i, y + 12 * math.sin(i * 0.9 + index)) for i in range(14)
-        ]
-        color = (80, 244, 214) if index % 2 else (26, 168, 190)
-        draw_stroke(canvas, smooth_curve(points, 5), color, 11)
-
-
-def _watermelon(canvas: Canvas, radius: float) -> None:
-    canvas.ellipse(0, 0, 1.82 * radius, 1.82 * radius, (226, 255, 190), outlined=False)
-    canvas.ellipse(0, 0, 1.68 * radius, 1.68 * radius, (255, 96, 120), outlined=False)
-    for index in range(13):
-        angle = 2 * math.pi * index / 13
-        x, y = 0.66 * radius * math.cos(angle), 0.66 * radius * math.sin(angle)
-        canvas.ellipse(x, y, 9, 15, (90, 24, 60), 90 - math.degrees(angle), False)
-
-
-@dataclass(frozen=True)
-class Planet:
-    color: Tuple[int, int, int]
-    glow: Tuple[int, int, int]
-    details: Callable
-    ring: bool = False
-    sleepy: bool = False
-
-
-PLANETS = (
-    Planet((255, 206, 112), (255, 180, 90), _stripes, ring=True),
-    Planet((240, 180, 110), (255, 130, 210), _sprinkles),
-    Planet((66, 150, 255), (90, 200, 255), _continents),
-    Planet((166, 148, 255), (170, 130, 255), _craters, sleepy=True),
-    Planet((34, 204, 206), (60, 255, 220), _swirls),
-    Planet((74, 200, 110), (130, 255, 150), _watermelon),
-)
-PLANET_RADIUS = 122
-
-
-def create_planet(planet: Planet, happy: bool) -> pygame.Surface:
-    width = 430 if planet.ring else 330
-    canvas = create_soft_canvas(width, 330, planet.glow)
-    radius = PLANET_RADIUS
-    for grow, alpha in ((38, 26), (26, 44), (14, 70)):
-        size = 2 * radius + grow
-        canvas.ellipse(0, 0, size, size, (*planet.glow, alpha), outlined=False)
-    ring_colors = ((255, 120, 190), (255, 170, 214), (160, 140, 255))
-    if planet.ring:
-        _draw_ring(canvas, ring_colors, back=True)
-    # The details are cut by the border of the planet
-    ball = Canvas(width, 330)
-    ball.ellipse(0, 0, 2 * radius, 2 * radius, planet.color, outlined=False)
-    planet.details(ball, radius)
-    shadow = Canvas(width, 330)
-    shadow.ellipse(0, 0, 2 * radius, 2 * radius, (176, 160, 226), outlined=False)
-    light = 2 * radius * 0.98
-    shadow.ellipse(-14, -16, light, light, WHITE, outlined=False)
-    mask = Canvas(width, 330)
-    mask.ellipse(0, 0, 2 * radius, 2 * radius, WHITE, outlined=False)
-    for image in (shadow.image, mask.image):
-        ball.image.blit(image, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
-    canvas.image.blit(ball.image, (0, 0))
-    canvas.ellipse(-58, -84, 46, 22, mix(planet.color, WHITE, 0.75), 35, False)
-    if planet.ring:
-        _draw_ring(canvas, ring_colors, back=False)
-    mood = HAPPY if happy else BLINK if planet.sleepy else WOW
-    _draw_planet_face(canvas, mood, 1.15)
-    if planet.sleepy:  # Night cap
-        cap = [(-88, -84), (-50, -138), (26, -156), (104, -120), (122, -70)]
-        cap += [(82, -96), (62, -92), (0, -116)]
-        canvas.polygon(smooth_curve(cap, 6, closed=True), (84, 110, 240), False)
-        band = smooth_curve([(-92, -80), (-10, -114), (72, -90)], 8)
-        draw_stroke(canvas, band, WHITE, 20)
-        canvas.ellipse(122, -62, 34, 34, WHITE, outlined=False)
-    return canvas.get()
-
-
-def _draw_ring(canvas: Canvas, colors: Sequence, back: bool) -> None:
-    tilt = math.radians(-14)
-    for color, size in zip(colors, (196, 176, 158)):
-        points = []
-        for step in range(41):
-            angle = math.pi * step / 40 + (math.pi if back else 0)
-            x, y = size * math.cos(angle), size * 0.26 * math.sin(angle) + 22
-            points.append(
-                (
-                    x * math.cos(tilt) - y * math.sin(tilt),
-                    x * math.sin(tilt) + y * math.cos(tilt),
-                )
-            )
-        draw_stroke(canvas, points, color, 13)
-
-
-# Friends
-
-
-def create_alien(wave: int) -> pygame.Surface:
-    """Flying saucer. The alien waves its hands: two images"""
-    canvas = create_soft_canvas(300, 250, CYAN)
-    green, dark = (140, 246, 130), (80, 196, 110)
-    for side in (-1, 1):
-        y = -66 - (26 if (side > 0) == bool(wave) else 0)
-        points = smooth_curve([(side * 26, -6), (side * 62, -30), (side * 78, y)], 8)
-        draw_stroke(canvas, points, dark, 11)
-        canvas.ellipse(side * 78, y, 24, 24, green, outlined=False)
-    canvas.ellipse(0, -34, 82, 88, green, outlined=False)
-    for side in (-1, 1):
-        draw_stroke(canvas, [(side * 14, -72), (side * 22, -98)], dark, 6)
-        canvas.ellipse(side * 22, -102, 16, 16, YELLOW, outlined=False)
-        canvas.ellipse(side * 27, -22, 15, 10, PINK, outlined=False)
-    canvas.ellipse(0, -46, 42, 44, WHITE, outlined=False)
-    canvas.ellipse(2, -44, 22, 26, INK, outlined=False)
-    canvas.ellipse(-3, -50, 9, 9, WHITE, outlined=False)
-    points = smooth_curve([(-13, -19), (0, -11), (13, -19)], 6)
-    draw_stroke(canvas, points, INK, 5)
-    canvas.ellipse(0, 34, 234, 78, (110, 84, 220), outlined=False)
-    canvas.ellipse(0, 24, 234, 66, (158, 132, 255), outlined=False)
-    canvas.ellipse(0, 14, 150, 32, (206, 190, 255), outlined=False)
-    lights = (YELLOW, PINK, CYAN)
-    for index in range(7):
-        x = (index - 3) * 31
-        color = lights[(index + wave) % 3]
-        canvas.ellipse(x, 42 - 0.0011 * x * x * 1.3, 17, 17, color, outlined=False)
-    return canvas.get()
-
-
-def create_asteroid(variant: int, dizzy: bool) -> pygame.Surface:
-    canvas = create_soft_canvas(190, 190, (150, 130, 190))
-    generator = random.Random(variant + 8)
-    points = []
-    for step in range(9):
-        angle = 2 * math.pi * step / 9
-        length = 78 * generator.uniform(0.84, 1.08)
-        points.append((length * math.cos(angle), length * math.sin(angle)))
-    base = ((172, 150, 206), (206, 160, 160))[variant]
-    outline = smooth_curve(points, 6, closed=True)
-    canvas.polygon(outline, mix(base, INK, 0.35), outlined=False)
-    canvas.polygon([(x * 0.9 - 5, y * 0.9 - 6) for x, y in outline], base, False)
-    for x, y, size in ((-38, -42, 26), (36, -50, 18), (50, 30, 24), (-42, 46, 20)):
-        canvas.ellipse(x, y, size, size, mix(base, INK, 0.2), outlined=False)
-    if dizzy:
-        for side in (-1, 1):
-            for start, end in (((-9, -9), (9, 9)), ((-9, 9), (9, -9))):
-                points = [(side * 24 + x, y - 4) for x, y in (start, end)]
-                draw_stroke(canvas, points, INK, 6)
-        canvas.ellipse(0, 24, 20, 16, INK, outlined=False)
-    else:
-        _draw_planet_face(canvas, WOW, 0.7)
-    return canvas.get()
-
-
-def create_bird(wing: int) -> pygame.Surface:
-    """Flying to the right, 3 positions of the wing"""
-    canvas = create_soft_canvas(170, 150, (90, 190, 255))
-    blue = (70, 150, 250)
-    canvas.polygon([(-44, 4), (-82, -16), (-78, 20)], mix(blue, INK, 0.2), False)
-    canvas.ellipse(0, 6, 102, 82, blue, outlined=False)
-    canvas.ellipse(8, 22, 70, 46, (214, 240, 255), outlined=False)
-    canvas.polygon([(46, -4), (74, 6), (46, 16)], YELLOW, outlined=False)
-    canvas.ellipse(28, -8, 15, 20, INK, outlined=False)
-    canvas.ellipse(25, -13, 6, 7, WHITE, outlined=False)
-    canvas.ellipse(20, 12, 17, 10, PINK, outlined=False)
-    tip = (-52, 20, 50)[wing] * 1.1
-    feathers = [(-30, 0), (-40, tip * 0.6), (-28, tip), (-4, tip * 0.7), (8, 0)]
-    canvas.polygon(smooth_curve(feathers, 6, closed=True), (40, 104, 220), False)
-    return canvas.get()
-
-
-def create_puff(size: int, color) -> pygame.Surface:
-    canvas = create_soft_canvas(size, size, color)
-    canvas.ellipse(0, 0, size - 2, size - 2, mix(color, INK, 0.14), outlined=False)
-    light = size * 0.78
-    canvas.ellipse(-size * 0.06, -size * 0.08, light, light, color, outlined=False)
-    return canvas.get()
-
-
-# Landscape
-
-
-def create_ground() -> pygame.Surface:
-    """The garden where the rocket is waiting. Its platform is in the middle"""
-    grass = (135, 222, 144)
-    canvas = create_soft_canvas(720, 840, grass, offset=(0, -160))
-    canvas.box(0, 440, 720, 300, grass, 0, outlined=False)
-    for x, y, size, color in (
-        (-250, 190, 560, (120, 206, 160)),
-        (260, 200, 600, (104, 196, 156)),
-        (0, 330, 1100, (112, 216, 124)),
-    ):
-        canvas.ellipse(x, y, size, size * 0.62, color, outlined=False)
-        canvas.ellipse(x - 12, y + 12, size, size * 0.62, mix(color, WHITE, 0.16), 0, 0)
-    for x, y, scale in (
-        (-292, 24, 1.0),
-        (-206, 56, 0.72),
-        (288, 34, 1.1),
-        (206, 62, 0.7),
-    ):
-        canvas.box(x, y + 26 * scale, 16 * scale, 66 * scale, (164, 112, 92), 5, False)
-        for dx, dy, size in ((-28, -26, 66), (28, -26, 66), (0, -58, 76), (0, -22, 62)):
-            color = (52, 168, 124)
-            canvas.ellipse(
-                x + dx * scale, y + dy * scale, size * scale, size * scale, color, 0, 0
-            )
-        canvas.ellipse(
-            x - 12 * scale, y - 66 * scale, 40 * scale, 30 * scale, (96, 206, 146), 0, 0
-        )
-    generator = random.Random(5)
-    for _ in range(64):
-        x, y = generator.uniform(-340, 340), generator.uniform(150, 540)
-        color = generator.choice((WHITE, PINK, YELLOW, (255, 170, 120)))
-        for dx, dy in ((-6, 0), (6, 0), (0, -6), (0, 6)):
-            canvas.ellipse(x + dx, y + dy, 9, 9, color, outlined=False)
-        canvas.ellipse(x, y, 7, 7, (255, 190, 60), outlined=False)
-    canvas.ellipse(0, 128, 330, 70, (126, 120, 190), outlined=False)
-    canvas.ellipse(0, 116, 330, 66, (196, 196, 236), outlined=False)
-    canvas.ellipse(0, 114, 250, 46, (150, 148, 210), outlined=False)
-    for index in range(10):
-        angle = math.pi * (0.06 + 0.88 * index / 9)
-        x, y = 148 * math.cos(angle), 118 + 27 * math.sin(angle)
-        color = YELLOW if index % 2 else RED
-        canvas.ellipse(x, y, 17, 13, color, outlined=False)
-    return canvas.get()
-
-
-SKY = (  # From the top of the travel to the ground
-    (18, 6, 62),
-    (40, 12, 104),
-    (16, 14, 78),
-    (8, 12, 58),
-    (14, 20, 88),
-    (34, 34, 140),
-    (62, 72, 200),
-    (70, 130, 242),
-    (104, 176, 255),
-    (146, 210, 255),
-    (186, 232, 255),
-)
-
-
-def create_sky(width: int, height: int, zoom: float) -> pygame.Surface:
-    """Very tall: from the blue sky, at the bottom, to the nebulas"""
-    generator = random.Random(12)
-    image = vertical_gradient(width, height, SKY)
-    _add_nebulas(image, generator)
-    for index in range(1100):
-        ratio = generator.random() ** 1.15 * 0.66
-        y = ratio * height
-        bright = 1 - max(0.0, ratio - 0.42) / 0.24
-        x = generator.uniform(0, width)
-        size = generator.choice((1, 1, 1.4, 1.8, 2.6)) * zoom
-        color = generator.choice((WHITE, WHITE, (190, 226, 255), (255, 214, 240)))
-        far = image.get_at((int(x), int(y)))
-        color = mix(far, color, bright * generator.uniform(0.35, 1.0))
-        pygame.draw.circle(image, color, (x, y), size)
-        if index % 28 == 0 and bright > 0.5:  # Bright ones, with a cross
-            for dx, dy in ((9, 0), (0, 9)):
-                start = x - dx * zoom, y - dy * zoom
-                pygame.draw.line(image, color, start, (x + dx * zoom, y + dy * zoom))
-    return image
-
-
-def _add_nebulas(image: pygame.Surface, generator: random.Random) -> None:
-    """Soft lights: drawn in a small image"""
-    width, height = image.get_size()
-    scale = 12
-    small = pygame.Surface((width // scale + 1, height // scale + 1))
-    unit = width / scale
-    clouds = (
-        (0.06, 0.3, (120, 20, 110)),
-        (0.1, 0.8, (30, 60, 150)),
-        (0.17, 0.5, (130, 30, 90)),
-        (0.24, 0.15, (20, 90, 130)),
-        (0.31, 0.85, (90, 24, 130)),
-        (0.39, 0.3, (20, 60, 130)),
-        (0.47, 0.7, (80, 30, 120)),
-    )
-    for level, x, color in clouds:
-        for _ in range(26):
-            blob = pygame.Surface((unit, unit))
-            size = unit * generator.uniform(0.12, 0.34)
-            tint = [int(c * 0.034) for c in color]
-            for step in range(4):
-                circle = pygame.Surface(blob.get_size())
-                pygame.draw.circle(
-                    circle, tint, (unit / 2, unit / 2), size * (1 - 0.2 * step)
-                )
-                blob.blit(circle, (0, 0), special_flags=pygame.BLEND_RGB_ADD)
-            left = (x - 0.5) * unit + generator.gauss(0, 0.26) * unit
-            top = level * height / scale - unit / 2 + generator.gauss(0, 0.16) * unit
-            small.blit(blob, (left, top), special_flags=pygame.BLEND_RGB_ADD)
-    for _ in range(2):  # Smoother
-        half = pygame.transform.smoothscale_by(small, 0.5)
-        small = pygame.transform.smoothscale(half, small.get_size())
-    light = pygame.transform.smoothscale(small, (width, height))
-    image.blit(light, (0, 0), special_flags=pygame.BLEND_RGB_ADD)
-
-
-# Constellations
-
-
-@dataclass(frozen=True)
-class Constellation:
-    """The points of the outline, then the eyes. From -1 to 1"""
-
-    outline: Sequence[Tuple[float, float]]
-    eyes: Sequence[Tuple[float, float]]
-    nose: Tuple[float, float]
-    color: Tuple[int, int, int]
-    inside: Sequence[Sequence[Tuple[float, float]]] = ()  # Of the ears
-    whiskers: bool = False
-
-    @property
-    def points(self) -> List[Tuple[float, float]]:
-        return [*self.outline, *self.eyes]
+# Space shuttle
 
 
 def _mirror(points: Sequence) -> list:
@@ -523,97 +36,938 @@ def _mirror(points: Sequence) -> list:
     return [*points, *((-x, y) for x, y in reversed(points) if x != 0)]
 
 
-CONSTELLATIONS = (
-    Constellation(  # Cat
-        _mirror([(0.3, -0.56), (0.72, -0.98), (0.84, -0.12), (0.62, 0.48), (0, 0.8)]),
-        ((-0.36, -0.06), (0.36, -0.06)),
-        (0, 0.18),
-        (255, 176, 110),
-        (((0.46, -0.58), (0.68, -0.8), (0.74, -0.42)),),
-        whiskers=True,
-    ),
-    Constellation(  # Rabbit
-        _mirror(
-            [
-                (0.1, -0.3),
-                (0.2, -1.02),
-                (0.5, -1.0),
-                (0.44, -0.3),
-                (0.66, 0.2),
-                (0.46, 0.62),
-                (0, 0.78),
-            ]
-        ),
-        ((-0.27, 0.12), (0.27, 0.12)),
-        (0, 0.3),
-        (255, 150, 210),
-        (((0.22, -0.4), (0.27, -0.88), (0.42, -0.88), (0.36, -0.38)),),
-    ),
-    Constellation(  # Bear
-        _mirror(
-            [(0.3, -0.66), (0.5, -0.95), (0.84, -0.9), (0.86, -0.5)]
-            + [(0.9, 0.06), (0.58, 0.58), (0, 0.76)]
-        ),
-        ((-0.33, -0.06), (0.33, -0.06)),
-        (0, 0.2),
-        (130, 220, 255),
-        (((0.5, -0.66), (0.58, -0.8), (0.74, -0.78), (0.74, -0.6)),),
-    ),
-)
+def _draw_orbiter(canvas: Canvas) -> None:
+    """Seen from above, the nose is at the top"""
 
+    def paint(points, color) -> None:
+        canvas.polygon(points, color, outlined=False)
 
-def create_animal(shape: Constellation, radius: float, awake: bool) -> pygame.Surface:
-    """Drawing made of light which appears behind the constellation"""
-    size = int(2.5 * radius)
-    canvas = create_soft_canvas(size, size, shape.color)
-
-    def place(points):
-        return [(x * radius, y * radius) for x, y in points]
-
-    outline = smooth_curve(place(shape.outline), 10, closed=True)
-    for width, alpha in ((0.2, 30), (0.13, 50), (0.07, 90)):
-        draw_stroke(
-            canvas, outline + outline[:1], (*shape.color, alpha), width * radius
-        )
-    canvas.polygon(outline, (*mix(shape.color, INK, 0.3), 235), outlined=False)
-    light = [(x * 0.9, y * 0.9 - 0.02 * radius) for x, y in outline]
-    canvas.polygon(light, (*mix(shape.color, INK, 0.08), 240), outlined=False)
-    for ear in shape.inside:
-        for side in (-1, 1):
-            points = place([(side * x, y) for x, y in ear])
-            points = smooth_curve(points, 6, closed=True)
-            canvas.polygon(points, mix(PINK, WHITE, 0.3), outlined=False)
-    x, y = place([shape.nose])[0]
-    unit = radius / 100
-    canvas.ellipse(x, y + 12 * unit, 62 * unit, 42 * unit, (255, 246, 240), 0, False)
+    for x in (-13, 13, 0):
+        canvas.box(x, 107, 15, 14, TILES, 4)
+        canvas.box(x - 2, 107, 5, 12, STEEL, 2, outlined=False)
+    wing = [(18, -42), (30, -8), (66, 56), (72, 66), (72, 84), (20, 94)]
+    canvas.polygon(_mirror(wing), PAPER)
+    paint([(18, -30), (28, -4), (66, 62), (68, 82), (20, 92)], PAPER_SHADE)
     for side in (-1, 1):
-        cheek = x + side * 50 * unit, y + 4 * unit
-        canvas.ellipse(*cheek, 24 * unit, 15 * unit, (255, 120, 170), outlined=False)
-        if shape.whiskers:
-            for dy in (-4, 6, 16):
-                start = x + side * 36 * unit, y + (9 + dy * 0.5) * unit
-                end = x + side * 74 * unit, y + (6 + dy * 1.4) * unit
-                draw_stroke(canvas, [start, end], WHITE, 2.4 * unit)
-    canvas.ellipse(x, y, 17 * unit, 12 * unit, (210, 60, 110), outlined=False)
-    draw_stroke(canvas, _cat_smile(x, y + 9 * unit, 13 * unit), INK, 3.6 * unit)
-    for x, y in place(shape.eyes):
-        if awake:
-            canvas.ellipse(x, y, 20 * unit, 27 * unit, INK, outlined=False)
-            canvas.ellipse(x - 4 * unit, y - 6 * unit, 9 * unit, 9 * unit, WHITE, 0, 0)
-            canvas.ellipse(x + 3 * unit, y + 6 * unit, 5 * unit, 5 * unit, WHITE, 0, 0)
-        else:
-            arc = [(x - 11 * unit, y), (x, y + 6 * unit), (x + 11 * unit, y)]
-            draw_stroke(canvas, smooth_curve(arc, 6), INK, 4 * unit)
+        edge = [(18, -42), (30, -8), (66, 56), (72, 66), (72, 78)]
+        edge += [(64, 66), (56, 56), (25, 0)]
+        paint([(side * x, y) for x, y in edge], TILES)
+        canvas.line((side * 24, 82), (side * 70, 75), STEEL, 2)
+        canvas.line((side * 46, 79), (side * 46, 88), STEEL, 2)
+    body = [(0, -116), (9, -111), (17, -94), (22, -68), (23, 60), (21, 98)]
+    outline = smooth_curve(_mirror(body), 6, closed=True)
+    canvas.polygon(outline, PAPER)
+    shade = [(0, -112), (9, -108), (17, -94), (22, -68), (23, 60), (21, 98), (12, 98)]
+    paint(shade + [(13, 40), (12, -60), (8, -92)], PAPER_SHADE)
+    paint([point for point in outline if point[1] < -101], TILES)
+    canvas.ellipse(-4, -109, 4, 6, STEEL, 20, outlined=False)
+    for side in (-1, 1):  # Windows
+        paint(
+            [(side * 1.5, -87), (side * 8, -85), (side * 8, -77), (side * 1.5, -78)],
+            INK,
+        )
+        paint(
+            [(side * 10, -84), (side * 15, -79), (side * 16, -70), (side * 10, -75)],
+            INK,
+        )
+    canvas.line((-6, -84), (-3, -85), (130, 200, 250), 2)
+    canvas.line((-13, -79), (-11, -81), (130, 200, 250), 2)
+    line = (176, 186, 212)  # Doors of the cargo bay
+    canvas.line((0, -58), (0, 42), line, 2)
+    for y in (-58, -33, -8, 17, 42):
+        canvas.line((-15, y), (15, y), line, 2)
+    for side in (-1, 1):
+        canvas.line((side * 15, -58), (side * 15, 42), line, 2)
+        canvas.ellipse(side * 14, 76, 17, 46, (236, 240, 250), outlined=False)
+        canvas.ellipse(side * 15, 80, 9, 34, PAPER_SHADE, outlined=False)
+        canvas.box(side * 14, 96, 9, 7, TILES, 3, outlined=False)
+    fin = [(-1.5, 40), (1.5, 40), (4.5, 76), (4.5, 104), (-4.5, 104), (-4.5, 76)]
+    canvas.border = 2
+    canvas.polygon(fin, PAPER)
+    paint([(1, 46), (4.5, 76), (4.5, 104), (1, 104)], STEEL)
+
+
+def _draw_tank(canvas: Canvas) -> None:
+    half = [
+        (0, -190),
+        (5, -178),
+        (20, -152),
+        (32, -118),
+        (35, -92),
+        (35, 78),
+        (26, 100),
+    ]
+    canvas.polygon(smooth_curve(_mirror(half), 6, closed=True), ORANGE)
+    shade = [(4, -176), (20, -150), (32, -116), (35, -92), (35, 78), (25, 98), (14, 98)]
+    shade += [(19, 60), (19, -90), (12, -140)]
+    canvas.polygon(smooth_curve(shade, 5, closed=True), ORANGE_SHADE, outlined=False)
+    light = [(-10, -150), (-21, -116), (-25, -86), (-25, 70), (-17, 76), (-16, -90)]
+    canvas.polygon(smooth_curve(light, 5, closed=True), ORANGE_LIGHT, outlined=False)
+    for y in (-90, -82, -62, -54):
+        canvas.line((-34, y), (34, y), ORANGE_SHADE, 2.5)
+
+
+def _draw_booster(canvas: Canvas, x: float) -> None:
+    def place(points):
+        return [(x + dx, y) for dx, y in points]
+
+    canvas.polygon(place([(-9, 104), (9, 104), (15, 126), (-15, 126)]), STEEL)
+    nose = _mirror([(0, -168), (7, -152), (13, -132), (13, 110)])
+    canvas.polygon(place(nose), PAPER)
+    shade = [(3, -158), (7, -152), (13, -132), (13, 110), (4, 110)]
+    canvas.polygon(place(shade), PAPER_SHADE, outlined=False)
+    for y, height in ((-126, 5), (-70, 3), (-10, 3), (50, 3), (96, 7)):
+        canvas.box(x, y, 26, height, TILES, 0, outlined=False)
+
+
+def create_shuttle(stage: int) -> pygame.Surface:
+    """The center of the orbiter is in the middle of the image"""
+    canvas = create_soft_canvas(*SHUTTLE_SIZE, PAPER_SHADE, outline=INK, border=2)
+    if stage == FULL:
+        for side in (-1, 1):
+            _draw_booster(canvas, side * BOOSTER_NOZZLE[0])
+    if stage >= WITH_TANK:
+        _draw_tank(canvas)
+    _draw_orbiter(canvas)
     return canvas.get()
 
 
-def create_lens(radius: int) -> pygame.Surface:
-    """Piece of night sky where the constellation is drawn"""
-    size = 2 * radius + 26
-    canvas = create_soft_canvas(size, size, YELLOW)
-    canvas.ellipse(0, 0, size - 2, size - 2, INK, outlined=False)
-    canvas.ellipse(0, 0, size - 10, size - 10, YELLOW, outlined=False)
-    canvas.ellipse(-2, -3, size - 18, size - 18, (255, 240, 170), outlined=False)
-    canvas.ellipse(0, 0, 2 * radius, 2 * radius, (18, 16, 74), outlined=False)
-    canvas.ellipse(0, 6, 1.9 * radius, 1.84 * radius, (30, 26, 104), outlined=False)
+def create_booster(side: int) -> pygame.Surface:
+    canvas = create_soft_canvas(*SHUTTLE_SIZE, PAPER_SHADE, outline=INK, border=2)
+    _draw_booster(canvas, side * BOOSTER_NOZZLE[0])
+    return canvas.get()
+
+
+def create_tank() -> pygame.Surface:
+    canvas = create_soft_canvas(*SHUTTLE_SIZE, ORANGE, outline=INK, border=2)
+    _draw_tank(canvas)
+    return canvas.get()
+
+
+def create_puff(size: int, color) -> pygame.Surface:
+    canvas = create_soft_canvas(size, size, color)
+    shade = mix(color, (120, 120, 170), 0.22)
+    canvas.ellipse(0, 0, size - 2, size - 2, shade, outlined=False)
+    light = size * 0.8
+    canvas.ellipse(-size * 0.07, -size * 0.07, light, light, color, outlined=False)
+    return canvas.get()
+
+
+def create_glow(size: int, color: Sequence[int], power: float = 2.0) -> pygame.Surface:
+    """Soft light, to be drawn with BLEND_RGB_ADD"""
+    axis = np.linspace(-1, 1, size, dtype=np.float32)
+    distance = np.hypot(axis[:, None], axis[None, :])
+    light = np.clip(1 - distance, 0, 1)[..., None] ** power
+    return pygame.surfarray.make_surface((light * color).astype(np.uint8)).convert()
+
+
+def create_gold_star(size: int) -> pygame.Surface:
+    """With a dark halo: visible in front of the clouds and of the planets"""
+    canvas = create_soft_canvas(size + 24, size + 24, (20, 24, 80))
+    for step in range(8):
+        width = size * (1.1 - 0.06 * step)
+        canvas.ellipse(0, 2, width, width, (20, 24, 80, 14 + 11 * step), 0, False)
+    image = canvas.get()
+    star = create_star(size, GOLD)
+    image.blit(star, star.get_rect(center=image.get_rect().center))
+    return image
+
+
+# Planets: computed with numpy. The arrays are indexed by x, then y
+
+
+def _create_lattice() -> np.ndarray:
+    return np.random.default_rng(7).random((32, 32, 32), dtype=np.float32)
+
+
+_LATTICE = _create_lattice()
+
+
+def _sample_noise(x, y, z) -> np.ndarray:
+    """One octave, from -1 to 1"""
+    corners, ratios = [], []
+    for value in (x, y, z):
+        floor = np.floor(value)
+        ratio = value - floor
+        index = floor.astype(np.int32)
+        corners.append((index & 31, (index + 1) & 31))
+        ratios.append(ratio * ratio * (3 - 2 * ratio))
+    (x0, x1), (y0, y1), (z0, z1) = corners
+    u, v, w = ratios
+    planes = []
+    for k in (z0, z1):
+        first, second = _LATTICE[x0, y0, k], _LATTICE[x0, y1, k]
+        first = first + (_LATTICE[x1, y0, k] - first) * u
+        second = second + (_LATTICE[x1, y1, k] - second) * u
+        planes.append(first + (second - first) * v)
+    return 2 * (planes[0] + (planes[1] - planes[0]) * w) - 1
+
+
+def noise(x, y, z, octaves: int = 4) -> np.ndarray:
+    """Smooth random values around 0, from about -1 to 1.
+
+    The large details are computed in small images, then enlarged: much faster
+    """
+    axes = [np.asarray(axis, dtype=np.float32) for axis in (x, y, z)]
+    shape = np.broadcast_shapes(*(axis.shape for axis in axes))
+    axes = [np.broadcast_to(axis, shape) for axis in axes]
+    steps = [np.abs(np.diff(axis[::7, ::7], axis=k)) for axis in axes for k in (0, 1)]
+    spacing = max(float(np.median(step)) for step in steps) / 7 + 1e-6
+    total, weight = np.zeros(shape, np.float32), 0.8
+    for octave in range(octaves):
+        scale = 2.03**octave
+        step = min(max(int(0.3 / (spacing * scale)), 1), 12)
+        part = slice(step // 2, None, step)
+        points = [axis[part, part] * scale + 11.3 * octave + 200 for axis in axes]
+        value = _sample_noise(*points)
+        if step > 1:
+            value = cv2.resize(value, shape[::-1], interpolation=cv2.INTER_LINEAR)
+        total += weight * value
+        weight *= 0.5
+    return total
+
+
+def blend(color, other, ratio) -> np.ndarray:
+    """Colors or images, mixed by an array"""
+    ratio = np.clip(ratio, 0, 1)[..., None]
+    first, second = np.asarray(color, np.float32), np.asarray(other, np.float32)
+    return first * (1 - ratio) + second * ratio
+
+
+def to_surface(color: np.ndarray, alpha: np.ndarray) -> pygame.Surface:
+    surface = pygame.Surface(alpha.shape, pygame.SRCALPHA)
+    pygame.surfarray.pixels3d(surface)[:] = np.clip(color, 0, 255).astype(np.uint8)
+    pixels = pygame.surfarray.pixels_alpha(surface)
+    pixels[:] = (255 * np.clip(alpha, 0, 1)).astype(np.uint8)
+    del pixels
+    return surface
+
+
+def _light_ball(x, y, z, height=None, relief=1.0, light=LIGHT) -> np.ndarray:
+    """0 in the night, 1 in front of the sun. height: of the mountains"""
+    if height is not None:
+        slope_x, slope_y = np.gradient(height)
+        x, y = x - relief * slope_x, y - relief * slope_y
+        length = np.sqrt(x * x + y * y + z * z) + 1e-6
+        x, y, z = x / length, y / length, z / length
+    return np.clip(1.12 * (x * light[0] + y * light[1] + z * light[2]) + 0.1, 0, 1)
+
+
+def _enlarge(image: np.ndarray, shape: Sequence[int]) -> np.ndarray:
+    if image.shape[:2] == tuple(shape):
+        return image
+    return cv2.resize(image.astype(np.float32), shape[::-1])
+
+
+def create_planet(
+    radius: int, paint: Callable, air: Sequence[int], halo: float = 0.05
+) -> pygame.Surface:
+    """Args:
+    paint: gives the color and the height of the points x, y, z of the sphere
+    air: color of the atmosphere, its width is halo * radius
+    """
+    half = int(radius * (1 + 4 * halo)) + 2
+    axis = np.arange(-half, half + 1, dtype=np.float32) / radius
+    x, y = np.meshgrid(axis, axis, indexing="ij")
+    distance = np.hypot(x, y)
+    z = np.sqrt(np.clip(1 - distance**2, 0, 1))
+    step = 2 if radius > 200 else 1  # Faster
+    color, height = paint(*(axis[::step, ::step] for axis in (x, y, z)))
+    color = _enlarge(color, x.shape)
+    height = None if height is None else _enlarge(height, x.shape)
+    light = _light_ball(x, y, z, height, 0.02 * radius)
+    image = blend(np.multiply(color, 0.07) + (5, 7, 24), color, light**0.85)
+    rim = np.clip(distance, 0, 1) ** 9 * light
+    image = blend(image, air, 0.55 * rim)
+    inside = np.clip((1 - distance) * radius + 0.5, 0, 1)
+    sunny = np.clip(0.75 * (x * LIGHT[0] + y * LIGHT[1]) + 0.5, 0, 1)
+    around = np.exp(-np.clip(distance - 1, 0, None) / halo) * sunny**1.5 * 0.5
+    edge = np.clip((half / radius - distance) / (2 * halo), 0, 1)
+    image = blend(air, image, inside)
+    return to_surface(image, np.maximum(inside, around * edge))
+
+
+def _add_craters(height, x, y, z, count: int, seed: int, sizes) -> None:
+    generator = random.Random(seed)
+    for _ in range(count):
+        angle, length = generator.uniform(0, 2 * math.pi), generator.random() ** 0.5
+        cx, cy = 0.96 * length * math.cos(angle), 0.96 * length * math.sin(angle)
+        cz = math.sqrt(1 - cx * cx - cy * cy)
+        size = sizes[0] + (sizes[1] - sizes[0]) * generator.random() ** 3
+        ratio = np.sqrt((x - cx) ** 2 + (y - cy) ** 2 + (z - cz) ** 2) / size
+        bowl = 0.3 * np.clip(ratio**2 - 1, -0.75, 0)
+        height += size * (bowl + 0.14 * np.exp(-(((ratio - 1) / 0.2) ** 2)))
+
+
+def paint_moon(x, y, z):
+    seas = noise(1.5 * x + 3, 1.5 * y, 1.5 * z, 4)
+    color = blend((226, 226, 232), (136, 142, 164), np.clip(4 * seas - 0.1, 0, 1))
+    color *= (1 + 0.14 * noise(7 * x, 7 * y, 7 * z, 3))[..., None]
+    height = 0.012 * noise(9 * x, 9 * y, 9 * z, 3)
+    craters = np.zeros_like(height)
+    _add_craters(craters, x, y, z, 48, 4, (0.04, 0.24))
+    height += 2.2 * craters
+    color *= (1 + np.clip(6 * craters, -0.3, 0.12))[..., None]
+    # Young crater, with its white rays
+    dx, dy = x + 0.18, y - 0.52
+    angle = np.arctan2(dy, dx)
+    rays = np.clip(noise(3.2 * np.cos(angle), 3.2 * np.sin(angle), 0.5, 2), 0, 1)
+    color = blend(color, WHITE, 1.3 * rays * np.exp(-np.hypot(dx, dy) / 0.28))
+    return color, height
+
+
+def paint_mars(x, y, z):
+    spots = noise(1.7 * x + 7, 2.6 * y + 2, 1.7 * z, 5)
+    color = blend((236, 136, 84), (146, 70, 58), 2.4 * spots)
+    color = blend(color, (250, 178, 122), -1.6 * spots)
+    canyon = np.abs(y - 0.08 + 0.1 * x + 0.08 * noise(4 * x, 4 * y, 1, 3))
+    length = np.clip(1.5 - np.abs(x + 0.05) / 0.36, 0, 1)
+    color = blend(color, (112, 50, 46), np.clip(1 - canyon / 0.03, 0, 1) * length)
+    pole = y + 0.1 * x + 0.05 * noise(6 * x, 6 * y, 6 * z, 3)
+    color = blend(color, (255, 250, 246), np.clip((-0.84 - pole) * 30, 0, 1))
+    color = blend(color, (255, 250, 246), np.clip((pole - 0.92) * 30, 0, 1))
+    height = 0.02 * noise(5 * x, 5 * y, 5 * z, 4)
+    _add_craters(height, x, y, z, 12, 9, (0.03, 0.1))
+    return color, height
+
+
+JUPITER_BANDS = (
+    (-1.0, (150, 132, 128)),
+    (-0.72, (196, 172, 152)),
+    (-0.55, (236, 218, 190)),
+    (-0.43, (196, 146, 110)),
+    (-0.33, (248, 236, 214)),
+    (-0.2, (186, 112, 76)),
+    (-0.08, (206, 134, 92)),
+    (0.0, (252, 242, 222)),
+    (0.1, (244, 226, 196)),
+    (0.18, (190, 122, 88)),
+    (0.32, (214, 160, 120)),
+    (0.42, (248, 232, 206)),
+    (0.56, (206, 166, 134)),
+    (0.7, (226, 204, 178)),
+    (1.0, (150, 130, 126)),
+)
+SATURN_BANDS = (
+    (-1.0, (190, 160, 116)),
+    (-0.6, (226, 196, 144)),
+    (-0.35, (246, 222, 172)),
+    (-0.1, (232, 198, 142)),
+    (0.1, (250, 230, 186)),
+    (0.4, (222, 186, 132)),
+    (1.0, (184, 150, 110)),
+)
+
+
+def _bands(bands: Sequence, latitude: np.ndarray) -> np.ndarray:
+    levels = [level for level, _ in bands]
+    channels = zip(*(color for _, color in bands))
+    return np.stack([np.interp(latitude, levels, c) for c in channels], axis=-1)
+
+
+def paint_jupiter(x, y, z):
+    tilt = math.radians(-9)
+    x, y = (
+        x * math.cos(tilt) - y * math.sin(tilt),
+        x * math.sin(tilt) + y * math.cos(tilt),
+    )
+    swirl = noise(3 * x, 11 * y, 3 * z, 4)
+    wave = 0.045 * swirl + 0.02 * np.sin(13 * x + 9 * swirl)
+    dx, dy = (x + 0.3) / 0.25, (y - 0.3) / 0.13  # Great red spot
+    spot = np.hypot(dx, dy)
+    color = _bands(JUPITER_BANDS, y + wave * np.clip(spot - 0.6, 0.2, 1))
+    color *= (1 + 0.07 * noise(5 * x, 34 * y + 4 * swirl, 5 * z, 3))[..., None]
+    color = blend(color, (252, 236, 212), np.clip((1.32 - spot) * 5, 0, 1))
+    red = blend((206, 84, 58), (232, 130, 92), 0.5 + 0.5 * np.sin(9 * spot))
+    return blend(color, red, np.clip((1 - spot) * 7, 0, 1)), None
+
+
+def create_saturn(radius: int) -> pygame.Surface:
+    """With its rings, seen a bit from above"""
+    lean, opening = math.radians(-17), 0.3
+    half_x, half_y = int(2.34 * radius), int(1.3 * radius)
+    x, y = np.meshgrid(
+        np.arange(-half_x, half_x + 1, dtype=np.float32) / radius,
+        np.arange(-half_y, half_y + 1, dtype=np.float32) / radius,
+        indexing="ij",
+    )
+    u = x * math.cos(lean) + y * math.sin(lean)
+    v = y * math.cos(lean) - x * math.sin(lean)
+    distance = np.hypot(x, y)
+    z = np.sqrt(np.clip(1 - distance**2, 0, 1))
+    latitude = v - 0.24 * z + 0.012 * noise(3 * u, 12 * v, z, 3)
+    color = _bands(SATURN_BANDS, latitude)
+    ring = np.hypot(u, v / opening)
+    # Shadow of the rings on the planet
+    shadow = np.hypot(u - 0.1, (v + 0.1) / opening)
+    dark = np.clip(1 - np.abs(shadow - 1.5) * 3, 0, 1) * (v > -0.1)
+    light = _light_ball(x, y, z) * (1 - 0.35 * dark)
+    ball = blend(np.multiply(color, 0.07) + (5, 7, 24), color, light**0.85)
+    inside = np.clip((1 - distance) * radius + 0.5, 0, 1)
+    # Rings: radius, opacity, color
+    levels = (1.2, 1.24, 1.5, 1.54, 1.93, 1.95, 2.01, 2.03, 2.25, 2.28)
+    alphas = (0.0, 0.3, 0.45, 0.95, 0.95, 0.06, 0.06, 0.8, 0.7, 0.0)
+    alpha = np.interp(ring, levels, alphas)
+    profile = np.linspace(1, 2.4, 400, dtype=np.float32)
+    middle = np.full_like(profile, 0.5)
+    grooves = _sample_noise(26 * profile, middle, middle)
+    grooves += 0.5 * _sample_noise(61 * profile, middle, middle)
+    grooves = 0.5 + 0.45 * np.interp(ring, profile, grooves)
+    rings = blend((178, 150, 118), (255, 236, 196), grooves)
+    # Shadow of the planet on the rings: behind, on the right
+    hidden = (np.hypot(u - 0.55, v + 0.12) < 1.0) & (v < 0) & (u > 0)
+    rings[hidden] *= 0.25
+    front = alpha * (v > 0)
+    image = blend(rings, ball, inside)
+    image = blend(image, rings, front * inside)
+    return to_surface(image, np.maximum(inside, alpha))
+
+
+def create_comet(size: int) -> pygame.Surface:
+    """Flying down to the left: its tails are on the other side. Centered on the head"""
+    axis = np.linspace(-1, 1, size, dtype=np.float32)
+    x, y = np.meshgrid(axis, axis, indexing="ij")
+    image, alpha = np.zeros((size, size, 3), np.float32), np.zeros((size, size))
+    for degrees, spread, length, color in (
+        (-58, 0.10, 0.62, (110, 190, 255)),
+        (-42, 0.24, 0.5, (255, 236, 206)),
+    ):
+        angle = math.radians(degrees)
+        along = x * math.cos(angle) + y * math.sin(angle)
+        across = y * math.cos(angle) - x * math.sin(angle)
+        across = across - 0.16 * np.clip(along, 0, 1) ** 2
+        width = 0.022 + spread * np.clip(along, 0, 2)
+        light = np.exp(-((across / width) ** 2)) * np.exp(
+            -np.clip(along, 0, 2) / length
+        )
+        light *= np.clip(along * 30 + 1, 0, 1)
+        light *= 0.85 + 0.3 * noise(26 * across / (width + 0.1), along, 0.5, 3)
+        light *= np.clip((1 - np.maximum(np.abs(x), np.abs(y))) * 5, 0, 1)
+        image += light[..., None] * np.array(color, np.float32)
+        alpha += light
+    distance = np.hypot(x, y)
+    head = np.exp(-((distance / 0.07) ** 2)) + 0.5 * np.exp(-distance / 0.08)
+    image += head[..., None] * np.array((225, 250, 255), np.float32)
+    alpha += head
+    image /= np.maximum(alpha, 1e-3)[..., None]
+    return to_surface(image, np.clip(alpha, 0, 1) * (alpha > 0.02))
+
+
+def create_asteroids(
+    radius: int, variant: int, angles: Sequence[float]
+) -> List[pygame.Surface]:
+    """Turned, but always lit from the left"""
+    half = int(1.3 * radius) + 2
+    axis = np.arange(-half, half + 1, dtype=np.float32) / radius
+    x, y = np.meshgrid(axis, axis, indexing="ij")
+    distance = np.hypot(x, y) + 1e-6
+    edge = 1 + 0.42 * noise(1.1 * x / distance + 5 * variant, 1.1 * y / distance, 1, 2)
+    edge *= np.sqrt(1 - 0.3 * (y / distance) ** 2)
+    ratio = distance / edge
+    x, y, z = x / edge, y / edge, np.sqrt(np.clip(1 - ratio**2, 0, 1))
+    height = 0.1 * noise(2.6 * x + 9 * variant, 2.6 * y, 2.6 * z, 4)
+    _add_craters(height, x, y, z, 9, 20 + variant, (0.1, 0.34))
+    base = ((172, 152, 140), (160, 150, 158), (186, 156, 128))[variant]
+    color = np.multiply(base, (1 + 2.0 * height)[..., None])
+    dark = np.multiply(color, 0.16) + (8, 10, 30)
+    alpha = np.clip((1 - ratio) * radius + 0.5, 0, 1)
+    images = []
+    for angle in angles:
+        direction = pygame.Vector2(float(LIGHT[0]), float(LIGHT[1])).rotate(-angle)
+        light = (direction.x, direction.y, LIGHT[2])
+        light = _light_ball(x, y, z, height, 0.5 * radius, light)
+        image = to_surface(blend(dark, color, light), alpha)
+        images.append(pygame.transform.rotozoom(image, -angle, 1))
+    return images
+
+
+# Earth
+
+
+def _sea_and_land(x, y, z, seed: float):
+    land = noise(2.4 * x + seed, 3.4 * y, 2.4 * z, 5)
+    warp = noise(4 * x, 4 * y + seed, 4 * z, 3)
+    clouds = noise(4.5 * x + 1.3 * warp, 9 * y + 1.3 * warp, 4.5 * z + seed, 5)
+    return land, clouds
+
+
+def create_horizon(
+    width: int, height: int, radius: float, margin: int, sun: float = -1.0
+) -> pygame.Surface:
+    """Top of the Earth, with its thin blue air.
+
+    Args:
+        margin: pixels above the top of the Earth
+        sun: when positive, place of the rising sun on the image, from 0 to 1. Night below
+    """
+    size = width, height
+    width, height, radius, margin = width // 2, height // 2, radius / 2, margin / 2
+    x, y = np.meshgrid(
+        np.arange(width, dtype=np.float32) - width / 2,
+        np.arange(height, dtype=np.float32) - margin - radius,
+        indexing="ij",
+    )
+    x, y = x / radius, y / radius
+    distance = np.hypot(x, y)
+    z = np.sqrt(np.clip(1 - distance**2, 0, 1))
+    depth = (1 - distance) * radius / (width / 720)  # In pixels of the reference screen
+    land, clouds = _sea_and_land(x, y, z, 3.0 if sun < 0 else 5.0)
+    if sun < 0:
+        sea = blend((24, 92, 190), (40, 150, 214), 2 * land + 1)
+        ground = blend((92, 158, 92), (206, 178, 118), 3.0 * land - 0.3)
+        color = blend(sea, ground, 22 * (land - 0.08))
+        color = blend(color, WHITE, 2.6 * clouds)
+        color = blend(color, (120, 196, 255), 0.85 * np.exp(-depth / 42))
+        color *= np.clip(1.0 - 0.38 * (x * radius / width + 0.5), 0, 1)[..., None]
+        air, glow = (110, 196, 255), np.full_like(x, 0.85)
+    else:
+        color = blend((10, 18, 52), (26, 32, 62), 22 * (land - 0.02))
+        color = blend(color, (62, 74, 122), 1.7 * clouds)
+        gap = (x * radius / width + 0.5 - sun) / 0.3
+        glow = 0.35 + 0.65 * np.exp(-(gap**2))
+        air = blend((60, 130, 255), (255, 190, 120), np.exp(-((gap * 1.1) ** 2)))
+        color = blend(color, air, glow * np.exp(-depth / 20) * 0.9)
+        color = blend(color, (255, 150, 90), 0.5 * (glow - 0.35) * np.exp(-depth / 90))
+    inside = np.clip((1 - distance) * radius + 0.5, 0, 1)
+    above = np.clip(-depth, 0, None)
+    light = glow * (0.75 * np.exp(-above / 9) + 0.5 * np.exp(-above / 34))
+    light *= np.clip((margin / (width / 720) - above) / 40, 0, 1)
+    image = to_surface(blend(air, color, inside), np.maximum(inside, light))
+    image = pygame.transform.smoothscale(image, size)
+    if sun >= 0:
+        cities = noise(6 * x, 6 * y, 6 * z + 4, 3) + 0.7 * land - 0.9 * clouds
+        _add_cities(image, cities, depth, size[0] / 720)
+    return image
+
+
+def _add_cities(image, density: np.ndarray, depth: np.ndarray, zoom: float) -> None:
+    """Golden lights in the night, close to each other in the cities"""
+    generator = random.Random(6)
+    width, height = density.shape
+    for _ in range(9000):
+        x, y = generator.randrange(width), generator.randrange(height)
+        chance = (density[x, y] - 0.12) * min(depth[x, y] / 60, 1.0)
+        if depth[x, y] < 0 or generator.random() > 1.7 * chance:
+            continue
+        x, y = 2 * x + generator.random(), 2 * y + generator.random()
+        size = generator.choice((0.8, 1.0, 1.0, 1.4, 1.8)) * zoom
+        color = mix((214, 130, 60), (255, 232, 170), generator.random())
+        pygame.draw.circle(image, color, (x, y), size)
+
+
+# Skies
+
+
+def create_day_sky(width: int, height: int, zoom: float) -> pygame.Surface:
+    """Morning light at the bottom, above the sea"""
+    colors = [(24, 74, 176), (44, 112, 214), (84, 158, 238), (136, 198, 248)]
+    colors += [(190, 224, 248), (255, 220, 180), (255, 190, 134), (255, 190, 134)]
+    image = vertical_gradient(width, height, colors)
+    center = int(0.2 * width), int(height - 560 * zoom)
+    glow = create_glow(int(760 * zoom), (50, 42, 20), 1.8)
+    image.blit(glow, glow.get_rect(center=center), special_flags=pygame.BLEND_RGB_ADD)
+    pygame.draw.circle(image, (255, 253, 238), center, 46 * zoom)
+    return image
+
+
+SPACE = ((7, 8, 34), (8, 9, 38), (10, 10, 44), (8, 12, 46), (8, 16, 58), (14, 34, 92))
+NEBULA_Y = 1060  # Of its center in the image of the space
+
+
+def create_space(width: int, height: int, zoom: float) -> pygame.Surface:
+    """Very tall: the travel goes from the bottom to the top"""
+    image = vertical_gradient(width, height, SPACE)
+    _add_nebula(image, zoom)
+    generator = random.Random(12)
+    for index in range(round(height / zoom * 0.34)):
+        x, y = generator.uniform(0, width - 1), generator.uniform(0, height - 1)
+        size = generator.choice((1, 1, 1.3, 1.6, 2.4)) * zoom
+        color = generator.choice((WHITE, WHITE, (190, 220, 255), (255, 232, 200)))
+        color = mix(image.get_at((int(x), int(y))), color, generator.uniform(0.3, 1.0))
+        pygame.draw.circle(image, color, (x, y), size)
+        if index % 34 == 0:  # Bright ones, with a cross
+            for dx, dy in ((8, 0), (0, 8)):
+                start = x - dx * zoom, y - dy * zoom
+                pygame.draw.line(image, color, start, (x + dx * zoom, y + dy * zoom))
+    return image
+
+
+def _add_nebula(image: pygame.Surface, zoom: float) -> None:
+    """Glowing gas and dark dust, computed in a small image"""
+    step = 4 * zoom
+    columns, rows = int(image.get_width() / step), int(image.get_height() / step)
+    x, y = np.meshgrid(
+        np.arange(columns, dtype=np.float32) * 4 / 720,
+        np.arange(rows, dtype=np.float32) * 4 / 720,
+        indexing="ij",
+    )
+    warp = noise(1.6 * x, 1.6 * y, 3.5, 4)
+    gas = noise(2.1 * x + 1.5 * warp, 2.1 * y + 0.8 * warp, 7.5, 5)
+    dust = noise(2.7 * x - 1.2 * warp, 2.7 * y + 1.4 * warp, 1.5, 5)
+    across = (y - NEBULA_Y / 720) + 0.5 * (x - 0.5)
+    shape = np.exp(-((across / 0.5) ** 2))
+    heart = np.exp(-((across / 0.32) ** 2) - ((x - 0.56) / 0.36) ** 2)
+    light = np.clip(0.62 * shape + 0.9 * gas * shape + 0.25 * heart, 0, 1.2)
+    color = blend((54, 44, 150), (206, 62, 140), 0.5 + 1.6 * gas + 0.3 * shape)
+    color = blend(color, (70, 190, 210), 1.5 * heart + 1.2 * warp - 0.2)
+    color = blend(color, (255, 214, 170), 1.3 * heart * (0.5 + gas) - 0.12)
+    color *= (light * np.clip(1 - 1.7 * np.clip(dust, 0, 1), 0.12, 1))[..., None] * 0.8
+    faint = np.clip(0.3 + gas, 0, 1)[..., None] * np.array((16, 14, 44))
+    small = pygame.surfarray.make_surface(
+        np.clip(color + faint, 0, 255).astype(np.uint8)
+    )
+    large = pygame.transform.smoothscale(small.convert(), image.get_size())
+    image.blit(large, (0, 0), special_flags=pygame.BLEND_RGB_ADD)
+
+
+def create_deck(width: int, height: int) -> pygame.Surface:
+    """Thick clouds on the whole width: opaque in the middle"""
+    canvas = create_soft_canvas(width, height, (206, 222, 246))
+    generator = random.Random(3)
+    rows = 9
+    for row in range(rows):  # From the top to the bottom
+        ratio = row / (rows - 1)
+        y = (ratio - 0.5) * (height - 250)
+        color = mix((250, 250, 255), (176, 202, 240), ratio)
+        shade = mix(color, (130, 164, 222), 0.25)
+        puffs = []
+        for index in range(7):
+            x = (index / 6 - 0.5) * (width + 60) + generator.uniform(-40, 40)
+            puffs.append(
+                (x, y + generator.uniform(-34, 34), generator.uniform(190, 250))
+            )
+        for x, top, size in puffs:
+            canvas.ellipse(x, top + 8, size, size * 0.86, shade, outlined=False)
+        for x, top, size in puffs:
+            canvas.ellipse(x - 6, top, size * 0.94, size * 0.78, color, outlined=False)
+    return canvas.get()
+
+
+# Launch pad
+
+PAD_IMAGE_TOP = 430  # On the screen, before the take-off
+TOWER_X, TOWER_TOP, TOWER_BOTTOM = 148, 560, 884  # x relative to the center
+ARM_Y = 690
+
+
+def _draw_palm(canvas: Canvas, x: float, y: float, scale: float) -> None:
+    trunk = [(x, y), (x + 6 * scale, y - 50 * scale), (x + 16 * scale, y - 96 * scale)]
+    draw_stroke(canvas, smooth_curve(trunk, 8), (150, 108, 82), 9 * scale)
+    top_x, top_y = trunk[-1]
+    for angle, color in (
+        (-160, (46, 132, 96)),
+        (-20, (46, 132, 96)),
+        (-200, (66, 164, 108)),
+        (20, (66, 164, 108)),
+        (-125, (88, 188, 120)),
+        (-55, (88, 188, 120)),
+    ):
+        turn = math.radians(angle)
+        dx, dy = math.cos(turn), math.sin(turn)
+        leaf = [(top_x, top_y)]
+        leaf.append((top_x + 30 * scale * dx, top_y + (30 * dy - 12) * scale))
+        leaf.append((top_x + 60 * scale * dx, top_y + (44 * dy + 12) * scale))
+        leaf.append((top_x + 28 * scale * dx, top_y + (26 * dy + 2) * scale))
+        canvas.polygon(smooth_curve(leaf, 6, closed=True), color, outlined=False)
+
+
+def create_launch_pad() -> pygame.Surface:
+    """Sea, beach, and the tower. Transparent above the sea"""
+    height = 1290 - PAD_IMAGE_TOP
+    canvas = create_soft_canvas(
+        720, height, (120, 190, 220), offset=(0, -PAD_IMAGE_TOP - height / 2)
+    )
+    sea = vertical_gradient(
+        1440, 260, [(150, 206, 226), (64, 160, 206), (40, 128, 188)]
+    )
+    canvas.image.blit(sea, canvas._point(-360, 764))
+    generator = random.Random(8)
+    for _ in range(70):  # Sun on the waves
+        y = 768 + 92 * generator.random() ** 1.5
+        x = -216 + generator.gauss(0, 30 + 0.5 * (y - 764))
+        length = generator.uniform(6, 26)
+        canvas.line((x - length, y), (x + length, y), (255, 238, 204), 2)
+    sand = [(-380, 868), (-200, 850), (-40, 860), (140, 846), (380, 858)]
+    frame = [(380, 1300), (-380, 1300)]
+    foam = [(x, y - 6) for x, y in smooth_curve(sand, 10)]
+    canvas.polygon(foam + frame, (236, 248, 250), outlined=False)
+    canvas.polygon(smooth_curve(sand, 10) + frame, (246, 220, 170), outlined=False)
+    grass = [(-380, 902), (-230, 884), (-60, 892), (150, 882), (380, 894)]
+    for shift, color in ((0, (112, 184, 112)), (70, (128, 200, 120))):
+        points = [(x, y + shift) for x, y in smooth_curve(grass, 10)]
+        canvas.polygon(points + frame, color, outlined=False)
+    for _ in range(60):
+        x, y = generator.uniform(-350, 350), generator.uniform(930, 1280)
+        size = 10 + (y - 900) * 0.09
+        color = generator.choice(((98, 172, 104), (148, 214, 132)))
+        canvas.ellipse(x, y, 2.4 * size, 0.8 * size, color, outlined=False)
+    # Road, and the platform in concrete
+    canvas.polygon(
+        [(-92, 950), (92, 950), (230, 1300), (-230, 1300)], (214, 206, 196), 0
+    )
+    canvas.polygon([(-22, 950), (22, 950), (56, 1300), (-56, 1300)], (150, 196, 124), 0)
+    base = [(-196, 918), (226, 918), (262, 976), (-232, 976)]
+    canvas.polygon(base, (206, 208, 218), outlined=False)
+    canvas.polygon(
+        [(-232, 976), (262, 976), (258, 998), (-228, 998)], (164, 168, 186), 0
+    )
+    canvas.polygon([(-52, 930), (52, 930), (66, 976), (-66, 976)], (70, 70, 92), 0)
+    for x, y, scale in ((-318, 906, 0.95), (-262, 930, 1.25), (322, 926, 1.3)):
+        _draw_palm(canvas, x, y, scale)
+    _draw_tower(canvas)
+    canvas.box(0, 902, 176, 34, (110, 116, 142), 5, outlined=False)
+    canvas.box(0, 890, 184, 11, (164, 170, 194), 4, outlined=False)
+    for x in range(-76, 77, 19):
+        canvas.line((x, 898), (x + 10, 917), (84, 90, 116), 3)
+    return canvas.get()
+
+
+def _draw_tower(canvas: Canvas) -> None:
+    left, right = TOWER_X - 26, TOWER_X + 26
+    back, front, light = (150, 74, 66), (204, 98, 78), (236, 146, 118)
+    canvas.line((TOWER_X, TOWER_TOP), (TOWER_X, TOWER_TOP - 100), (236, 240, 250), 5)
+    canvas.line((TOWER_X, TOWER_TOP - 60), (TOWER_X, TOWER_TOP - 84), front, 5)
+    step = (TOWER_BOTTOM + 36 - TOWER_TOP) / 8
+    for index in range(8):
+        top, bottom = TOWER_TOP + index * step, TOWER_TOP + (index + 1) * step
+        canvas.line((left, top), (right, bottom), back, 4)
+        canvas.line((right, top), (left, bottom), back, 4)
+    for x in (left, right):
+        canvas.line((x, TOWER_TOP), (x, TOWER_BOTTOM + 36), front, 8)
+        canvas.line((x - 2, TOWER_TOP), (x - 2, TOWER_BOTTOM + 36), light, 2)
+    for index in range(9):
+        y = TOWER_TOP + index * step
+        canvas.box(TOWER_X, y, 66, 7, front, 2, outlined=False)
+        canvas.line((TOWER_X - 32, y - 2), (TOWER_X + 32, y - 2), light, 2)
+
+
+def create_arm() -> pygame.Surface:
+    """Bridge between the tower and the shuttle. It goes back before the take-off"""
+    canvas = create_soft_canvas(110, 30, STEEL)
+    canvas.box(0, 0, 106, 20, (220, 226, 240), 4, outlined=False)
+    canvas.box(0, 6, 106, 7, STEEL, 2, outlined=False)
+    for x in range(-44, 45, 15):
+        canvas.box(x, -3, 7, 7, (90, 106, 150), 1, outlined=False)
+    return canvas.get()
+
+
+def create_gull(wing: int) -> pygame.Surface:
+    """Far away. 3 positions of the wings"""
+    canvas = create_soft_canvas(70, 50, WHITE)
+    tip = (-15, -3, 10)[wing]
+    for side in (-1, 1):
+        points = [(0, 0), (side * 13, -7 + tip * 0.3), (side * 29, tip)]
+        curve = smooth_curve(points, 8)
+        for index, (x, y) in enumerate(curve):
+            size = 7 * (1 - 0.7 * index / len(curve))
+            color = (110, 124, 156) if index > 0.8 * len(curve) else WHITE
+            canvas.ellipse(x, y, size, size, color, outlined=False)
+    canvas.ellipse(0, 1, 10, 9, WHITE, outlined=False)
+    return canvas.get()
+
+
+# Satellites and astronaut
+
+
+def _draw_panel(canvas, x, y, width, height, cells, color, frame=PAPER) -> None:
+    canvas.box(x, y, width, height, frame, 2, outlined=False)
+    columns, rows = cells
+    size = (width - 3) / columns, (height - 3) / rows
+    for column in range(columns):
+        for row in range(rows):
+            left = x - (width - 3) / 2 + (column + 0.5) * size[0]
+            top = y - (height - 3) / 2 + (row + 0.5) * size[1]
+            tint = mix(color, WHITE, 0.3 * (1 - (column + row) / (columns + rows)))
+            canvas.box(left, top, size[0] - 1.6, size[1] - 1.6, tint, 0, outlined=False)
+
+
+def create_satellite(variant: int, lamp: bool) -> pygame.Surface:
+    """With a golden body, or a space telescope"""
+    canvas = create_soft_canvas(290, 190, STEEL)
+    blue = (36, 84, 190)
+    if variant == 0:
+        canvas.box(0, 0, 210, 6, STEEL, 2, outlined=False)
+        for side in (-1, 1):
+            _draw_panel(canvas, side * 88, 0, 100, 48, (5, 2), blue)
+        canvas.box(0, 2, 50, 62, (238, 178, 66), 6, outlined=False)
+        canvas.box(14, 2, 20, 62, (200, 136, 48), 6, outlined=False)
+        canvas.line((-20, -12), (20, -12), (255, 224, 140), 2.5)
+        canvas.line((-20, 14), (20, 14), (255, 224, 140), 2.5)
+        canvas.line((0, 30), (0, 52), STEEL, 5)
+        canvas.ellipse(0, 54, 62, 26, PAPER_SHADE, outlined=False)
+        canvas.ellipse(0, 50, 62, 24, PAPER, outlined=False)
+        canvas.line((0, 50), (0, 72), STEEL, 3)
+        light = 0, -40
+        canvas.line((0, -28), light, STEEL, 3)
+    else:
+        for side in (-1, 1):
+            _draw_panel(canvas, 0, side * 58, 92, 34, (5, 2), blue)
+        canvas.box(0, 0, 6, 90, STEEL, 2, outlined=False)
+        canvas.box(6, 0, 168, 56, (186, 196, 218), 8, outlined=False)
+        canvas.box(6, -9, 168, 30, (232, 238, 250), 8, outlined=False)
+        canvas.box(6, -17, 160, 6, WHITE, 3, outlined=False)
+        for x in (-38, 2, 42):
+            canvas.box(x, 0, 4, 56, STEEL, 0, outlined=False)
+        canvas.box(-84, 0, 14, 60, TILES, 5, outlined=False)
+        lid = [(-90, -28), (-122, -54), (-126, -48), (-94, -20)]
+        canvas.polygon(lid, PAPER_SHADE, outlined=False)
+        light = 98, 0
+        canvas.box(92, 0, 8, 26, STEEL, 2, outlined=False)
+    if lamp:
+        canvas.ellipse(*light, 22, 22, (255, 90, 90, 90), outlined=False)
+    canvas.ellipse(*light, 10, 10, (255, 120, 110) if lamp else (140, 50, 60), 0, 0)
+    return canvas.get()
+
+
+def _draw_limb(canvas, points, width: float, joint) -> None:
+    for grow, color in ((2.5, INK), (0, PAPER)):
+        draw_stroke(canvas, points, color, width + 2 * grow)
+    (x, y), (end_x, end_y) = points[0], points[-1]
+    dx, dy = end_x - x, end_y - y
+    length = math.hypot(dx, dy)
+    nx, ny = -dy / length * width * 0.48, dx / length * width * 0.48
+    for ratio, color in ((0.45, PAPER_SHADE), (0.78, joint)):
+        cx, cy = x + dx * ratio, y + dy * ratio
+        canvas.line((cx - nx, cy - ny), (cx + nx, cy + ny), color, 4)
+
+
+def create_astronaut(wave: int) -> pygame.Surface:
+    """Floating, waving one arm: 3 positions. Golden visor"""
+    canvas = create_soft_canvas(220, 250, PAPER_SHADE, outline=INK, border=2)
+    red = (232, 84, 76)
+    canvas.box(0, 2, 96, 104, (196, 204, 224), 16)
+    _draw_limb(canvas, [(-17, 52), (-25, 76), (-20, 100)], 29, red)
+    _draw_limb(canvas, [(17, 52), (32, 70), (42, 92)], 29, red)
+    canvas.ellipse(-22, 107, 36, 22, STEEL, 5)
+    canvas.ellipse(48, 99, 36, 22, STEEL, -25)
+    _draw_limb(canvas, [(-36, -4), (-60, 14), (-70, 36)], 24, red)
+    canvas.ellipse(-73, 43, 24, 22, STEEL)
+    angle = math.radians((-38, -62, -86)[wave])
+    elbow = 64, -14
+    hand = elbow[0] + 40 * math.cos(angle), elbow[1] + 40 * math.sin(angle)
+    _draw_limb(canvas, [(34, -6), elbow, hand], 24, red)
+    for turn in (-0.6, 0, 0.6):
+        x = hand[0] + 15 * math.cos(angle + turn)
+        y = hand[1] + 15 * math.sin(angle + turn)
+        canvas.ellipse(x, y, 10, 10, STEEL)
+    canvas.ellipse(*hand, 24, 24, STEEL, outlined=False)
+    canvas.box(0, 20, 72, 78, PAPER, 22)
+    canvas.box(26, 22, 14, 62, PAPER_SHADE, 7, outlined=False)
+    canvas.box(0, 22, 40, 26, (182, 192, 216), 6, outlined=False)
+    for x, color in ((-11, red), (0, GOLD), (11, (90, 190, 240))):
+        canvas.ellipse(x, 18, 7, 7, color, outlined=False)
+    canvas.box(0, 28, 28, 5, TILES, 2, outlined=False)
+    canvas.ellipse(0, -50, 88, 84, PAPER)
+    canvas.ellipse(0, -47, 70, 60, TILES, outlined=False)
+    canvas.ellipse(0, -47, 64, 54, (214, 140, 48), outlined=False)
+    canvas.ellipse(-4, -53, 54, 38, (250, 192, 82), outlined=False)
+    canvas.ellipse(-12, -60, 28, 15, (255, 240, 190), 20, outlined=False)
+    return canvas.get()
+
+
+# Space station. The parts are in the order of the construction
+
+STATION_SIZE = (680, 420)
+DOCK_Y = 156  # Bottom of the station, relative to its center
+TRUSS_Y = -22
+
+
+def _module(
+    canvas, x, y, width, height, windows: Sequence[Tuple[float, float]]
+) -> None:
+    """Cylinder, vertical or horizontal"""
+    radius = min(width, height) * 0.28
+    canvas.box(x, y, width, height, (232, 236, 246), radius)
+    if width < height:
+        canvas.box(x + width * 0.3, y, width * 0.34, height - 6, PAPER_SHADE, 7, False)
+        for dy in (-0.36, 0.36):
+            canvas.box(x, y + dy * height, width, 4, STEEL, 0, outlined=False)
+    else:
+        canvas.box(x, y + height * 0.3, width - 6, height * 0.34, PAPER_SHADE, 7, False)
+        for dx in (-0.36, 0.36):
+            canvas.box(x + dx * width, y, 4, height, STEEL, 0, outlined=False)
+    for dx, dy in windows:
+        canvas.ellipse(x + dx, y + dy, 17, 17, (120, 92, 60), outlined=False)
+        canvas.ellipse(x + dx, y + dy, 13, 13, (255, 222, 120), outlined=False)
+        canvas.ellipse(x + dx - 2, y + dy - 2, 6, 6, (255, 250, 220), outlined=False)
+
+
+def _truss(canvas, side: int) -> None:
+    start, end = 20, 316
+    for dy in (-8, 8):
+        canvas.line((side * start, TRUSS_Y + dy), (side * end, TRUSS_Y + dy), PAPER, 4)
+    for x in range(start, end - 10, 20):
+        canvas.line((side * x, TRUSS_Y - 8), (side * (x + 10), TRUSS_Y + 8), STEEL, 3)
+        canvas.line(
+            (side * (x + 10), TRUSS_Y + 8), (side * (x + 20), TRUSS_Y - 8), STEEL, 3
+        )
+
+
+def _solar_panels(canvas, x: float) -> None:
+    for side in (-1, 1):
+        y = TRUSS_Y + side * 88
+        canvas.line((x, TRUSS_Y), (x, y), STEEL, 5)
+        for dx in (-17, 17):
+            color = (224, 140, 46)
+            _draw_panel(canvas, x + dx, y, 31, 142, (2, 9), color, (255, 226, 160))
+
+
+def _dock(canvas) -> None:
+    _module(canvas, 0, 118, 42, 48, ((0, 0),))
+    canvas.box(0, 148, 34, 14, TILES, 4)
+    canvas.box(0, 148, 24, 5, GOLD, 2, outlined=False)
+
+
+def _antenna(canvas) -> None:
+    canvas.line((0, -118), (0, -150), STEEL, 5)
+    canvas.ellipse(0, -158, 66, 30, PAPER_SHADE)
+    canvas.ellipse(0, -163, 62, 20, PAPER, outlined=False)
+    canvas.line((0, -162), (0, -184), STEEL, 3)
+    canvas.ellipse(0, -186, 9, 9, (255, 110, 100), outlined=False)
+
+
+STATION_PARTS: Tuple[Callable, ...] = (
+    lambda canvas: _module(canvas, 0, 32, 56, 124, ((0, -34), (0, 0), (0, 34))),
+    lambda canvas: _module(canvas, 0, -76, 50, 84, ((0, -16), (0, 16))),
+    lambda canvas: _module(canvas, -77, 44, 92, 42, ((-20, 0), (10, 0))),
+    lambda canvas: _module(canvas, 77, 44, 92, 42, ((-10, 0), (20, 0))),
+    lambda canvas: _truss(canvas, -1),
+    lambda canvas: _truss(canvas, 1),
+    lambda canvas: _solar_panels(canvas, -182),
+    lambda canvas: _solar_panels(canvas, 182),
+    _dock,
+    lambda canvas: _solar_panels(canvas, -278),
+    lambda canvas: _solar_panels(canvas, 278),
+    _antenna,
+)
+STATION_LAYERS = (4, 5, 6, 7, 9, 10, 11, 2, 3, 8, 0, 1)  # Parts from back to front
+
+
+def create_station_parts() -> List[Tuple[pygame.Surface, Tuple[float, float]]]:
+    """Images, and their centers relative to the center of the station"""
+    parts = []
+    for draw in STATION_PARTS:
+        canvas = create_soft_canvas(*STATION_SIZE, STEEL, outline=INK, border=2)
+        draw(canvas)
+        image = canvas.get()
+        rect = image.get_bounding_rect()
+        x = rect.centerx - STATION_SIZE[0] / 2
+        y = rect.centery - STATION_SIZE[1] / 2
+        parts.append((image.subsurface(rect).copy(), (x, y)))
+    return parts
+
+
+def create_silhouette(image: pygame.Surface, color: Sequence[int]) -> pygame.Surface:
+    """Part of the station still to build"""
+    image = image.copy()
+    image.fill((0, 0, 0, 255), special_flags=pygame.BLEND_RGBA_MULT)
+    image.fill((*color, 0), special_flags=pygame.BLEND_RGBA_ADD)
+    return image
+
+
+def create_hud_panel(width: int, height: int) -> pygame.Surface:
+    """Window where the station is built"""
+    canvas = create_soft_canvas(width, height, (12, 18, 58))
+    canvas.box(0, 0, width - 2, height - 2, (150, 180, 240, 150), 30, outlined=False)
+    canvas.box(0, 0, width - 8, height - 8, (14, 20, 62, 225), 27, outlined=False)
     return canvas.get()
