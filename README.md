@@ -9,7 +9,8 @@
 Move in front of the camera (Raspberry Pi AI camera or webcam), or use the arrow keys.
 
 - 🌈 `python script/launch_single_game.py -g adventure`: **the magic adventure**. On the touch screen, choose a single world
-  or the big star: all the worlds in a row, about one minute each, without any interruption. Between two worlds, a little star flies through a tunnel: raise a hand to choose the next door. Everything ends with fireworks.
+  or the big star: 8 worlds in a row, about one minute each, without any interruption, never the same ones twice until all
+  of them have been visited. Between two worlds, a little star flies through a tunnel: raise a hand to choose the next door. Everything ends with fireworks.
   The little house in the corner goes back to the first screen.
 - 🦁 `python script/launch_single_game.py -g lion`: collect water, move left and right.
 - 🐰 `python script/launch_single_game.py -g bunny`: collect carrots, move left and right.
@@ -26,10 +27,14 @@ Move in front of the camera (Raspberry Pi AI camera or webcam), or use the arrow
   🦄 `unicorn` (move, raise the arms to leap), 🦋 `butterfly` (flap the arms), 🐧 `penguin` (move, crouch to go faster),
   🐢 `turtle` (swim with the arms), 🐸 `frog` (crouch, then jump), ✨ `fireflies` (light up the forest with the hands),
   🚀 `rocket` (space shuttle: raise the arms to go faster), ✈️ `plane` (straight arms, tilt them to turn),
-  🪽 `bird` (same thing, and flap to go up), 🛴 `scooter` (move, raise the arms on the ramps), 🚄 `express` (train race: change
-  lanes, jump), 🦁 `statue` (dance, and freeze when the music stops), 🎸 `guitar` (raise the left or the right arm in rhythm).
+  🪽 `bird` (same thing, and flap to go up), 🛴 `scooter` (freestyle: raise the arms or open them in the air, grind the rails, ride the walls), 🚄 `express` (train race: change
+  lanes, jump), 🗿 `statue` (run on the spot, and freeze in a cool pose when the music stops), 🎸 `guitar` (raise the left or the right arm
+  in rhythm), 🎪 `tightrope` (keep the balance), 🎻 `orchestra` (conduct it with both hands), 🕺 `dance` (copy the moves),
+  ❄️ `snow` (slice the snowflakes), 🐈 `roofs` (raise the arms to leap from roof to roof), 🦁 `savanna` (move, leap, and roar
+  with open arms: the rain and the animals come back).
 
 Add a world: see `src/quatro/games/world_scene.py`, `src/quatro/games/worlds.py` and `script/preview_scene.py`.
+After a change, `python script/prepare_worlds.py` paints the largest landscapes in advance: they open faster.
 
 Add `--voice` to hear the instructions in French, for the children who can't read yet: see `script/create_voice.py`. The voice was
 trained on the [SIWIS database](https://datashare.is.ed.ac.uk/handle/10283/2353) (CC BY 4.0).

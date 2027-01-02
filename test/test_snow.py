@@ -1,7 +1,9 @@
+import math
 import random
 
 import pygame
 import pytest
+from two_players import TwoPlayers
 
 from quatro.control.camera.fake import DOWN, FakeBody
 from quatro.games.snow import SnowScene
@@ -110,3 +112,30 @@ def test_player_leaves_and_comes_back():
     assert not scene.playing and scene.world.time == time
     play(scene, body, 2)
     assert scene.playing and scene.world.time > time + 1
+
+
+def test_two_players():
+    """Both of them slice, one leaves and comes back"""
+    pygame.init()
+    screen = pygame.display.set_mode((180, 320))
+    body = TwoPlayers()
+    scene = SnowScene(screen, body, short=True)
+    hands, counts = set(), set()
+    for frame in range(round(80 / DT)):
+        if scene.finished:
+            break
+        for index in range(2):
+            turn = (5 + index) * frame * DT
+            x, y = 150 * math.cos(turn), 300 * math.sin(0.7 * turn)
+            body.hands[index] = ((200 + x, 560 + y), (520 + x, 560 - y))
+        body.present[1] = not 15 < frame * DT < 24
+        body.step(DT)
+        before = scene.world.sliced
+        scene.update(DT)
+        if frame % 10 == 0:
+            scene.draw()
+        counts.add(len(scene.control.players))
+        if scene.world.sliced > before:
+            hands |= {segment[2] for segment in scene.control.segments}
+    assert counts >= {1, 2} and hands >= {0, 1}
+    assert scene.finished and scene.won
