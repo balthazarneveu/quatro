@@ -51,6 +51,7 @@ BOUNCE_POSES = 7  # Less than a second
 RUN_RISE, RUN_FALL = 0.3, 0.6  # seconds
 LIFTED = 0.35  # Height of a foot (or of a knee) above the other one
 LEG_MEMORY = 0.5  # seconds
+MAX_NEUTRAL_PLACE = 0.35  # The usual place of the player may not be the middle
 STILL_NOISE = 0.05  # Move of a point between two images when nobody moves
 
 
@@ -75,6 +76,9 @@ class BodyMotion:
     running: 0 to 1, running on the spot: the body bounces, and the knees when visible
     lifted: leg in the air, LEFT or RIGHT on the screen. None if both feet are on the
         ground, or if the legs are out of the image
+    pose: last keypoints, in a mirrored image. None before the first ones
+    place: -1 to 1 and more, place of the player in the image, without any correction
+    unit: width of the shoulders, in pixels
     """
 
     def __init__(self, body_control=None):
@@ -91,6 +95,8 @@ class BodyMotion:
         self.age = LOST_PLAYER_DELAY  # Of the last pose
         self.time = 0.0
         self._keypoints = None
+        self.pose: Optional[list] = None
+        self.place = self._neutral_place = 0.0
         self._side_follower, self._lean_follower = SmoothFollower(), SmoothFollower()
         self._target_side = self._target_lean = self._target_crouch = 0.0
         self._hand_ages = [HAND_MEMORY, HAND_MEMORY]
@@ -115,6 +121,15 @@ class BodyMotion:
     @property
     def visible(self) -> bool:
         return self.body_control is None or self.age < LOST_PLAYER_DELAY
+
+    @property
+    def unit(self) -> float:
+        return self._unit
+
+    def set_neutral_place(self, place: float) -> None:
+        """Where the player stands to have side = 0. Until somebody else comes"""
+        limit = MAX_NEUTRAL_PLACE
+        self._neutral_place = min(max(place, -limit), limit)
 
     @property
     def hands_visible(self) -> bool:
@@ -165,7 +180,8 @@ class BodyMotion:
             if keypoints is not None and keypoints is not self._keypoints:
                 interval = min(max(self.age, 0.03), MAX_POSE_INTERVAL)
                 self._keypoints = keypoints
-                self._see([(IMAGE_WIDTH - x, y, c) for x, y, c in keypoints], interval)
+                self.pose = [(IMAGE_WIDTH - x, y, c) for x, y, c in keypoints]
+                self._see(self.pose, interval)
                 self.age = 0.0
         if self.age > MAX_POSE_INTERVAL:
             self._speeds = [0.0, 0.0]
@@ -229,9 +245,11 @@ class BodyMotion:
             self._leans.clear()
             self._heads.clear()
             self._unit = unit
+            self._neutral_place = 0.0
         # The shoulders look closer when the player turns: do not trust it immediately
         self._unit += (unit - self._unit) * (0.3 if unit > self._unit else 0.05)
-        offset = (center.x / IMAGE_WIDTH - 0.5) / SIDE_RANGE
+        self.place = (center.x / IMAGE_WIDTH - 0.5) / SIDE_RANGE
+        offset = self.place - self._neutral_place
         self._target_side = min(max(offset * 1.35, -1.0), 1.0)
         self._see_lean()
         self._see_height(center.y)

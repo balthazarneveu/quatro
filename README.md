@@ -16,7 +16,7 @@ Move in front of the camera (Raspberry Pi AI camera or webcam), or use the arrow
 - 🐰 `python script/launch_single_game.py -g bunny`: collect carrots, move left and right.
 - ⛵ `python script/launch_single_game.py -g boat`: **lean** to steer the boat, rescue the animals
   and bring them back to the lighthouse.
-- 🏍️ `python script/launch_single_game.py -g moto`: hold imaginary handlebars with both hands, and tilt them to turn.
+- 🏍️ `python script/launch_single_game.py -g moto`: hold imaginary handlebars with both hands, and tilt them to turn. Before the start, raise the left arm, the right arm or both to choose the lion, the dinosaur or the unicorn: the place and the lean of the player are measured at the same time. Same choice before the scooter race.
   Overtake the cars and reach the checkpoints in time.
 - 🍉 `python script/launch_single_game.py -g fruit`: slice the fruits with both hands to fill the glass with juice,
   and avoid the bombs. A friend can join at any time: stand next to each other and raise a hand. Without a camera: drag the mouse, or use a touch screen.

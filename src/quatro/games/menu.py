@@ -16,7 +16,8 @@ TILE_SIZE = 94  # Pixels
 ROW_HEIGHT = 166
 FIRST_ROW = 468
 HONEYCOMB = 23  # Largest number of worlds. With more of them: a simple grid
-GRID_ROW_HEIGHT, GRID_FIRST_ROW = 134, 400
+GRID_ROW_HEIGHT, GRID_FIRST_ROW = 134, 396
+LAST_ROW = 1206  # At most
 COLUMN_WIDTH, GRID_COLUMN_WIDTH = 0.195, 0.161  # Relative to the width of the screen
 PORTAL_Y, PORTAL_RADIUS = 172, 130
 PORTAL_COLORS = 7
@@ -52,8 +53,9 @@ class Menu:
         self.centers: Dict[str, pygame.Vector2] = {}
         first, height, step = FIRST_ROW, ROW_HEIGHT, COLUMN_WIDTH
         if len(pictures) > HONEYCOMB:
-            first, height = GRID_FIRST_ROW, GRID_ROW_HEIGHT
-            step = GRID_COLUMN_WIDTH
+            rows = len(split_rows(list(pictures)))
+            first, step = GRID_FIRST_ROW, GRID_COLUMN_WIDTH
+            height = min(GRID_ROW_HEIGHT, (LAST_ROW - GRID_FIRST_ROW) / (rows - 1))
         for row, names in enumerate(split_rows(list(pictures))):
             for column, name in enumerate(names):
                 x = 0.5 + (column - (len(names) - 1) / 2) * step

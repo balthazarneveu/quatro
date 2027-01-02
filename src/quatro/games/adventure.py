@@ -214,6 +214,8 @@ class Adventure(Scene):
             if self.home.contains(position) and not self.leaving:
                 self.leaving = True
                 play_sound("pop")
+            elif self.phase == PLAY and self.scene is not None:
+                self.scene.touch(position)
             return
         name = self.menu.find(position)
         if name is None:

@@ -187,7 +187,9 @@ class TownView(RaceView):
         self.tilt = self.kick = 0.0
         self.rise = 0.0  # Of the camera, during the hops
         self._load_sprites()
-        self._load_riders()
+        self.rider_visible = True
+        self._load_common()
+        self._load_riders(FOX)
         self._place_scenery()
 
     def _load_sprites(self) -> None:
@@ -217,8 +219,18 @@ class TownView(RaceView):
         for name, sprite in self.sprites.items():
             sprite.preload(NEAREST_LARGE if SIZES[name] > 15 else NEAREST, self.focal)
 
-    def _load_riders(self) -> None:
-        """Of the player: all the images. The ones of the friends are resized when needed"""
+    def set_rider(self, kind: int) -> None:
+        """The fox takes the place of the chosen friend"""
+        if kind != FOX:
+            self._load_riders(kind)
+            self._load_friend(kind - 1, FOX)
+
+    @property
+    def rider_height(self) -> float:
+        return self.tricks[""][0].get_height()
+
+    def _load_riders(self, kind: int) -> None:
+        """Of the player: all the images"""
         ratio = self.rider_scale * sprites.RIDER_WIDTH / sprites.RIDER_SIZE[0]
 
         def turn(image, angle=0.0):
@@ -226,35 +238,38 @@ class TownView(RaceView):
 
         self.riders = {}
         for phase in range(sprites.KICK_PHASES):
-            image = sprites.create_rider(FOX, phase / sprites.KICK_PHASES)
+            image = sprites.create_rider(kind, phase / sprites.KICK_PHASES)
             for tilt in range(-MAX_TILT, MAX_TILT + 1, TILT_STEP):
                 self.riders[phase, tilt] = turn(image, tilt)
-        standing = sprites.create_rider(FOX, 0.1, sprites.HOP)
+        standing = sprites.create_rider(kind, 0.1, sprites.HOP)
         self.on_walls = {
             side * tilt: turn(standing, -side * tilt)
             for side in (-1, 1)
             for tilt in WALL_TILTS
         }
-        image = sprites.create_rider(FOX, 0.1, sprites.GRIND)
+        image = sprites.create_rider(kind, 0.1, sprites.GRIND)
         self.grinds = {
             tilt: turn(image, tilt)
             for tilt in range(-GRIND_TILT, GRIND_TILT + 1, GRIND_STEP)
         }
         # In the air: a complete turn for each trick
-        fist = sprites.create_rider(FOX, 0.1, sprites.FIST)
-        flying = sprites.create_rider(FOX, 0.1, sprites.SUPERMAN)
+        fist = sprites.create_rider(kind, 0.1, sprites.FIST)
+        flying = sprites.create_rider(kind, 0.1, sprites.SUPERMAN)
         self.tricks = {"": [], TAILWHIP: [], SPIN: [], ROLL_LEFT: [], SUPERMAN: []}
         for index in range(TURNS):
             part = index / TURNS
             for name, pose in (("", sprites.HOP), (TAILWHIP, sprites.NO_HANDS)):
-                image = sprites.create_rider(FOX, part, pose, part)
+                image = sprites.create_rider(kind, part, pose, part)
                 self.tricks[name].append(turn(image))
-            image = sprites.create_spinning_rider(FOX, part)
+            image = sprites.create_spinning_rider(kind, part)
             self.tricks[SPIN].append(turn(image))
             self.tricks[ROLL_LEFT].append(turn(fist, 360 * part))
             tilt = 14 * math.sin(2 * math.pi * part)
             self.tricks[SUPERMAN].append(turn(flying, tilt))
         self.tricks[ROLL_RIGHT] = self.tricks[ROLL_LEFT]
+
+    def _load_common(self) -> None:
+        """Paint, and friends: their images are resized when needed"""
         self.splats = [
             [
                 compress(scaled(sprites.create_splat(color, index), self.zoom * size))
@@ -263,22 +278,26 @@ class TownView(RaceView):
             for index, color in enumerate(sprites.SPRAYS)
         ]
         self.splat, self.splat_age = 0, 10.0
-        self.friends = []
-        for kind in range(1, 4):
-            frames = [
-                sprites.create_rider(kind, phase / RIVAL_PHASES)
-                for phase in range(RIVAL_PHASES)
-            ]
-            frames.append(sprites.create_rider(kind, 0.1, sprites.HOP))
-            self.friends.append([*frames, sprites.create_rider(kind, 0, sprites.GRIND)])
+        self.friends: List[List[pygame.Surface]] = [[], [], []]
         self.friend_cache: Dict[tuple, pygame.Surface] = {}
+        for index in range(3):
+            self._load_friend(index, index + 1)
+
+    def _load_friend(self, index: int, kind: int) -> None:
+        frames = [
+            sprites.create_rider(kind, phase / RIVAL_PHASES)
+            for phase in range(RIVAL_PHASES)
+        ]
+        frames.append(sprites.create_rider(kind, 0.1, sprites.HOP))
+        self.friends[index] = [*frames, sprites.create_rider(kind, 0, sprites.GRIND)]
+        for key in [key for key in self.friend_cache if key[0] == index]:
+            del self.friend_cache[key]
         nearest = round(math.log(self.rider_scale) / RIVAL_SCALE_STEP)
         levels = list(range(nearest - 9, nearest + 1))  # Avoid slowdowns while playing
         levels += [level for level in range(nearest, nearest + 9) if level % 2 == 0]
         for level in levels:
-            for index in range(3):
-                for frame in range(RIVAL_PHASES + 2):
-                    self._resize_friend(index, frame, level)
+            for frame in range(RIVAL_PHASES + 2):
+                self._resize_friend(index, frame, level)
 
     def celebrate(self) -> None:
         """Splash of paint behind the rider"""
@@ -616,6 +635,8 @@ class TownView(RaceView):
         self.screen.blit(image, (round(x - image.get_width() / 2), round(top)))
 
     def _draw_player(self) -> None:
+        if not self.rider_visible:
+            return
         race = self.race
         x, ground, scale = self.project(race.position, race.x)
         y = ground - race.height * scale

@@ -200,7 +200,13 @@ def create_scene(short=True):
     pygame.init()
     screen = pygame.display.set_mode((180, 320))
     body = FakeBody()
-    return ScooterScene(screen, body, short=short), body
+    scene = ScooterScene(screen, body, short=short)
+    scene.choice.choose(0)  # See test_rider_choice.py
+    scene.choice._loader.join()
+    while not scene.choice.done:
+        body.step(DT)
+        scene.update(DT)
+    return scene, body
 
 
 def play(scene, body, duration, autopilot=True, visible=True):

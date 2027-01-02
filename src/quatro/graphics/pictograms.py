@@ -1,7 +1,7 @@
 """Small animated pictures showing what to do, for the children who can't read yet."""
 
 import math
-from functools import lru_cache
+from functools import lru_cache, partial
 
 import pygame
 
@@ -27,6 +27,9 @@ RUN = "run"  # On the spot
 LEFT_RIGHT = "left_right"  # Raise one arm, then the other one
 DIVE = "dive"  # Bend the back forward, arms along the body
 TOUCH = "touch"  # Move the hands over the things
+# To choose: one arm on the left of the picture, one on the right, or both
+RAISE_LEFT, RAISE_RIGHT, RAISE_BOTH = "raise_left", "raise_right", "raise_both"
+STEP_BACK = "step_back"  # Too close to the camera
 
 SIZE = 300  # Of the drawings, in pixels
 SMOOTHING = 2
@@ -391,7 +394,35 @@ def _draw_left_right(drawing: _Drawing, phase: float) -> None:
         drawing.circle(*_hand_position(arms, side, 150, 138), size, color)
 
 
+def _draw_raise(drawing: _Drawing, phase: float, sides) -> None:
+    up = 145 * _ease(1.1 - 1.3 * math.cos(2 * math.pi * phase))
+    arms = _arms(*[18 + up * (side in sides) for side in (0, 1)])
+    drawing.figure(150, 146, arms, scale=0.84)
+    for side in sides:
+        x, y = _hand_position(arms, side, 150, 146, 0.84)
+        drawing.circle(x, y, 27, HANDS)
+
+
+def _draw_step_back(drawing: _Drawing, phase: float) -> None:
+    """Too large for the viewfinder, then just right"""
+    ratio = _ease(phase / 0.6)
+    there = phase > 0.6
+    step = 0 if there else 5 * abs(math.sin(phase * 30))
+    drawing.figure(
+        150, 150 - 20 * ratio - step, _arms(28, 28), scale=1.25 - 0.65 * ratio
+    )
+    for x in (-1, 1):
+        for y in (-1, 1):
+            corner = pygame.Vector2(150 + x * 92, 150 + y * 108)
+            points = [corner - (x * 30, 0), corner, corner - (0, y * 30)]
+            drawing.line(points, ACCENT if there else BORDER, 9)
+
+
 _DRAWINGS = {
+    RAISE_LEFT: partial(_draw_raise, sides=(0,)),
+    RAISE_RIGHT: partial(_draw_raise, sides=(1,)),
+    RAISE_BOTH: partial(_draw_raise, sides=(0, 1)),
+    STEP_BACK: _draw_step_back,
     PLANE: _draw_plane,
     DIVE: _draw_dive,
     STATUE: _draw_statue,

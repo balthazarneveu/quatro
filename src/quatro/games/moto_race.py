@@ -7,7 +7,9 @@ from typing import Optional, Sequence, Tuple
 
 import pygame
 
+from quatro.control.body_motion import BodyMotion
 from quatro.control.camera import create_camera_controller
+from quatro.control.camera.fake import FakeBody
 from quatro.control.lean_control import LeanControl
 from quatro.control.properties import KEYBOARD
 from quatro.engine.scene import Scene, run_scene
@@ -18,6 +20,7 @@ from quatro.games.moto_track import (
     COINS_FOR_TURBO,
     CRASH,
     FINISH,
+    LANES,
     NUM_STAGES,
     ROAD_WIDTH,
     SEGMENT,
@@ -28,14 +31,10 @@ from quatro.games.moto_track import (
     TURBO,
     Race,
 )
-from quatro.graphics.animation import road_sprites
+from quatro.games.rider_choice import CHOICE_SOUNDS, RiderChoice
+from quatro.graphics.animation import moto_sprites, road_sprites
 from quatro.graphics.depth_sprite import DepthSprite, fog_amount
-from quatro.graphics.hud import (
-    draw_marker_status,
-    draw_victory,
-    format_time,
-    get_font,
-)
+from quatro.graphics.hud import draw_marker_status, draw_victory, format_time, get_font
 from quatro.graphics.particles import Particles
 from quatro.graphics.pictograms import (
     HOLD_HANDLEBARS,
@@ -139,6 +138,7 @@ class RoadView:
         self.sky_x = 0.0
         self.sky_stage = 0
         self.sky_fade = 0.0  # Remaining part of the previous sky
+        self.rider_visible = True
         self._load()
 
     def _load(self) -> None:
@@ -193,16 +193,19 @@ class RoadView:
                 sprites[name].preload(
                     self.focal / 400, min(self.focal / 34, 18 * self.zoom), self.focal
                 )
-        # Twice taller than the motorcycle: rotates around the wheel
-        bike = road_sprites.create_motorcycle()
-        scale = self.focal / BIKE_Z
-        size = BIKE_WIDTH * scale, BIKE_WIDTH * scale * bike.get_height() / 250
-        self.bike = pygame.Surface((size[0], 2 * size[1]), pygame.SRCALPHA)
-        self.bike.blit(pygame.transform.smoothscale(bike, size), (0, 0))
         coin_size = round(44 * self.zoom), round(44 * self.zoom)
         self.coin_icon = pygame.transform.smoothscale(coin, coin_size)
         self.dark_coin = self.coin_icon.copy()
         self.dark_coin.fill((60, 60, 90, 130), special_flags=pygame.BLEND_RGBA_MULT)
+        self.set_rider(moto_sprites.LION)
+
+    def set_rider(self, kind: int) -> None:
+        # Twice taller than the motorcycle: rotates around the wheel
+        bike = moto_sprites.create_motorcycle(kind)
+        scale = self.focal / BIKE_Z
+        size = BIKE_WIDTH * scale, BIKE_WIDTH * scale * bike.get_height() / 250
+        self.bike = pygame.Surface((size[0], 2 * size[1]), pygame.SRCALPHA)
+        self.bike.blit(pygame.transform.smoothscale(bike, size), (0, 0))
         bike_icon = round(52 * self.zoom), round(79 * self.zoom)
         self.bike_icon = pygame.transform.smoothscale(bike, bike_icon)
 
@@ -377,6 +380,8 @@ class RoadView:
         self.screen.blit(image, image.get_rect(midbottom=(x, y + 1)))
 
     def _draw_bike(self, race: Race, camera_x: float) -> None:
+        if not self.rider_visible:
+            return
         scale = self.focal / BIKE_Z
         x = self.width / 2 + (race.x - camera_x) * scale
         y = self.horizon + CAMERA_HEIGHT * scale
@@ -474,7 +479,14 @@ def handle_events(events, race: Race, view: RoadView) -> None:
 
 class MotoScene(Scene):
     MUSIC = "music_moto"
-    SOUNDS = ("beep", "win", "rock_hits_lion", "booing", "shimmer_win")
+    SOUNDS = (
+        "beep",
+        "win",
+        "rock_hits_lion",
+        "booing",
+        "shimmer_win",
+        *CHOICE_SOUNDS,
+    )
     GOAL = "moto"
 
     def __init__(self, screen: pygame.Surface, body_control=None, *args, **kwargs):
@@ -488,6 +500,33 @@ class MotoScene(Scene):
             self._start_from(random.randint(0, NUM_STAGES - SHORT_STAGES))
         self.hint_time = 4.0
         self.end_time = 0.0
+        self.motion = BodyMotion(body_control)  # Only to choose
+        fronts = [moto_sprites.create_motorcycle_front(k) for k in moto_sprites.RIDERS]
+        colors = [style.bike for style in moto_sprites.STYLES]
+        self.choice = RiderChoice(
+            screen,
+            [pygame.transform.smoothscale_by(image, 0.9) for image in fronts],
+            colors,
+            self.view.set_rider,
+            self._get_rider_place,
+        )
+
+    def _get_rider_place(self) -> Tuple[float, float, float]:
+        view = self.view
+        scale = view.focal / BIKE_Z
+        x = view.width / 2 + 0.28 * self.race.x * scale
+        y = view.horizon + CAMERA_HEIGHT * scale
+        return x, y, view.bike.get_height() / 2
+
+    def touch(self, position: Sequence[float]) -> None:
+        if not self.choice.done:
+            self.choice.touch(position)
+
+    def _update_choice(self, dt: float, keys) -> None:
+        self.motion.update(dt, keys)
+        self.choice.update(dt, self.motion, keys)
+        if self.choice.done:  # The player is there, and has been measured
+            self.control.set_neutral(self.choice.calibration.lean)
 
     def _start_from(self, stage: int) -> None:
         """Another landscape each time. No hurry"""
@@ -500,6 +539,8 @@ class MotoScene(Scene):
         return self.race.over or self.stages == 0
 
     def update(self, dt: float, keys=None) -> None:
+        if not self.choice.done:
+            return self._update_choice(dt, keys)
         control, race = self.control, self.race
         control.update(dt, keys)
         playing = control.started and control.player_visible
@@ -530,6 +571,9 @@ class MotoScene(Scene):
 
     def draw(self) -> None:
         screen, race, control = self.screen, self.race, self.control
+        self.view.rider_visible = self.choice.done
+        if not self.choice.done:
+            return self.choice.draw(lambda: self.view.draw(race))
         self.view.draw(race)
         self.view.draw_hud(race)
         if control.marker_angle is not None:
@@ -548,6 +592,23 @@ class MotoScene(Scene):
         if self.debug:
             text = f"{control.steering:.2f} neutral {control.neutral:.1f}"
             screen.blit(get_font(36).render(text, True, (255, 0, 0)), (10, 300))
+
+    def autopilot(self, body: FakeBody) -> None:
+        if not self.choice.done:
+            return self.choice.autopilot(body)
+        race = self.race
+
+        def danger(lane: float) -> float:
+            gaps = [
+                c.position - race.position for c in race.cars if abs(c.x - lane) < 5
+            ]
+            cars = sum(9 * (1 - gap / 130) for gap in gaps if -6 < gap < 130)
+            return cars + abs(lane - race.x) / 50
+
+        turn = (min(LANES, key=danger) - race.x) * 0.15
+        tilt = math.radians(45 * min(max(turn, -1.0), 1.0))
+        x, y = 0.8 * math.cos(tilt), 0.8 * math.sin(tilt)
+        body.hands = (-x, 0.9 - y), (x, 0.9 + y)
 
 
 def launch_moto_race(

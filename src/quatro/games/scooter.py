@@ -3,13 +3,14 @@
 import math
 import random
 from bisect import bisect_right
-from typing import List, Optional
+from typing import List, Optional, Sequence, Tuple
 
 import pygame
 
 from quatro.control.body_motion import LEFT, RIGHT
 from quatro.control.camera.fake import DOWN, UP, WIDE, FakeBody
 from quatro.games.balance import balance_control
+from quatro.games.rider_choice import CHOICE_SOUNDS, RiderChoice
 from quatro.games.scooter_view import PAD_COLORS, TownView
 from quatro.games.scooter_world import (
     BRAKING,
@@ -40,7 +41,7 @@ from quatro.games.scooter_world import (
 )
 from quatro.games.world_scene import WorldScene
 from quatro.graphics.animation import race_sprites, scooter_sprites as sprites
-from quatro.graphics.animation.race_sprites import FOX, WHITE
+from quatro.graphics.animation.race_sprites import ANIMALS, CAT, FOX, RABBIT, WHITE
 from quatro.graphics.animation.unicorn_sprites import RAINBOW, compress
 from quatro.graphics.balance_gauge import BalanceGauge
 from quatro.graphics.pictograms import ARMS_UP, LEAN, MOVE_SIDE
@@ -55,6 +56,7 @@ WATER = [(120, 196, 246), (190, 230, 255), WHITE]
 DUST = [(240, 226, 220), (214, 196, 206)]
 GESTURE_DELAY = 0.2  # seconds
 CROUCH_MEMORY = 0.5
+RIDERS = (FOX, RABBIT, CAT)  # Of the player. The bear is always a friend
 TAG_STEPS = (1, 2, 4, 6, 9, 12)  # Tricks needed for each size of the sprayed star
 
 
@@ -75,6 +77,7 @@ class Podium:
             for kind in range(4)
         ]
         self.ranking: List[int] = []  # Kinds of animals
+        self.player = FOX
 
     def draw(self, time: float) -> None:
         self.screen.blit(self.picture, (0, 0))
@@ -88,7 +91,9 @@ class Podium:
             drop = max(0.0, 1 - age / 0.35)
             hop = 26 * abs(math.sin(5.5 * age + kind)) * (drop == 0)
             y -= (900 * drop * drop + hop) * self.zoom
-            image = self.friends[kind][int(2.2 * age + kind / 2) % 2 or kind == FOX]
+            image = self.friends[kind][
+                int(2.2 * age + kind / 2) % 2 or kind == self.player
+            ]
             self.screen.blit(image, image.get_rect(midbottom=(x, y + 8 * self.zoom)))
 
 
@@ -134,7 +139,7 @@ class ScooterScene(WorldScene):
         "pop",
         "slice_0",
         "bounce",
-        *CHIMES,
+        *CHOICE_SOUNDS,
     )
 
     def load(self) -> None:
@@ -159,6 +164,42 @@ class ScooterScene(WorldScene):
         self.slots = [3.0, 0.0, 1.0, 2.0]  # Place of each head in the row
         self.overtake_age = 10.0
         self.idle_time = 0.0
+        self.kinds = [FOX, 1, 2, 3]  # Of the player, then of the friends
+        self.choice = RiderChoice(
+            self.screen,
+            [sprites.create_rider(kind, 0.1, sprites.FRONT) for kind in RIDERS],
+            [ANIMALS[kind].helmet for kind in RIDERS],
+            self._set_rider,
+            self._get_rider_place,
+        )
+
+    def _set_rider(self, index: int) -> None:
+        kind = RIDERS[index]
+        self.view.set_rider(kind)
+        self.kinds = [kind, *[FOX if k == kind else k for k in (1, 2, 3)]]
+        self.podium.player = kind
+
+    def _get_rider_place(self) -> Tuple[float, float, float]:
+        x, y, _ = self.view.project(self.race.position, self.race.x)
+        return x, y, 0.85 * self.view.rider_height
+
+    def touch(self, position: Sequence[float]) -> None:
+        if not self.choice.done:
+            self.choice.touch(position)
+
+    def update(self, dt: float, keys=None) -> None:
+        if self.choice.done:
+            return super().update(dt, keys)
+        self.time += dt
+        self.motion.update(dt, keys)
+        self.choice.update(dt, self.motion, keys)
+
+    def draw(self) -> None:
+        self.view.rider_visible = self.choice.done
+        if self.choice.done:
+            super().draw()
+        else:
+            self.choice.draw(self.view.draw)
 
     def play(self, dt: float, playing: bool) -> None:
         race, motion = self.race, self.motion
@@ -191,7 +232,7 @@ class ScooterScene(WorldScene):
         if playing:
             self._help(dt)
         if race.after_finish > BRAKING + 0.5 * SWEEP and not self.podium.ranking:
-            self.podium.ranking = [index + 1 for index in race.ranking]
+            self.podium.ranking = [self.kinds[index + 1] for index in race.ranking]
         if race.after_finish > FINALE - 2.0:
             self.win(3 if race.rank <= 2 else 2)
 
@@ -307,10 +348,10 @@ class ScooterScene(WorldScene):
             return
         step, y = 104 * self.zoom, 92 * self.zoom
         left = self.width / 2 - 1.5 * step
-        for kind in (1, 2, 3, FOX):
-            slot = self.slots[kind]
-            player = kind == FOX
-            image = self.heads[player][kind]
+        for index in (1, 2, 3, 0):
+            slot = self.slots[index]
+            player = index == 0
+            image = self.heads[player][self.kinds[index]]
             pulse = max(0.0, 1 - 2 * self.overtake_age) if player else 0.0
             jump = 26 * self.zoom * math.sin(math.pi * pulse)
             self.screen.blit(
@@ -326,6 +367,8 @@ class ScooterScene(WorldScene):
         )
 
     def autopilot(self, body: FakeBody) -> None:
+        if not self.choice.done:
+            return self.choice.autopilot(body)
         race = self.race
         ahead = [
             item

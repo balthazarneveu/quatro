@@ -80,6 +80,11 @@ class LeanControl:
     def player_visible(self) -> bool:
         return self.body_control is None or self.missing < LOST_PLAYER_DELAY
 
+    def set_neutral(self, lean: float) -> None:
+        """Already measured: ready immediately. In degrees"""
+        self.neutral = min(max(lean, -MAX_NEUTRAL_LEAN), MAX_NEUTRAL_LEAN)
+        self.calibration = CALIBRATION_DURATION
+
     def update(self, dt: float, keys=None) -> None:
         target = 0.0
         if self.body_control is not None:

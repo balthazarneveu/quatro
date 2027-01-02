@@ -86,6 +86,9 @@ class Scene(ABC):
     def draw(self) -> None:
         """Draw the whole screen"""
 
+    def touch(self, position: Sequence[float]) -> None:
+        """The screen has been touched"""
+
     def autopilot(self, body) -> None:
         """Play well: set the position of a FakeBody. For the tests and previews"""
 

@@ -244,7 +244,8 @@ def test_a_crash_does_not_stop_everything(monkeypatch, method, choice, phase):
 
 def test_rows():
     grid = 7 * [6]
-    for count, sizes in ((17, [5, 4, 5, 3]), (23, [5, 4, 5, 4, 5]), (42, grid)):
+    expected = (17, [5, 4, 5, 3]), (23, [5, 4, 5, 4, 5]), (42, grid), (44, [*grid, 2])
+    for count, sizes in expected:
         rows = split_rows([str(index) for index in range(count)])
         assert [len(row) for row in rows] == sizes
 

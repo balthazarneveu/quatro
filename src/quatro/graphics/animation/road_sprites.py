@@ -11,59 +11,6 @@ WHITE, BLACK = (255, 255, 255), (34, 32, 48)
 CAR_COLORS = ((236, 74, 84), (70, 140, 236), (255, 196, 60), (90, 196, 120))
 
 
-def create_motorcycle() -> pygame.Surface:
-    """Seen from behind, ridden by a lion. The wheel touches the bottom of the image."""
-    canvas = Canvas(250, 380, offset=(0, 10))
-    red, dark_red = (232, 60, 66), (170, 34, 54)
-    jacket, mane, fur = (62, 84, 150), (190, 104, 44), (246, 186, 92)
-    chrome = (196, 202, 218)
-    # Mirrors and handlebars
-    for side in (-1, 1):
-        canvas.line((side * 56, -40), (side * 84, -74), canvas.outline, 9)
-        canvas.ellipse(side * 90, -82, 30, 22, chrome, side * 15)
-        canvas.box(side * 82, -34, 42, 14, BLACK, 6)
-    # Arms and legs
-    for side in (-1, 1):
-        canvas.ellipse(side * 58, -58, 38, 78, jacket, side * 32)
-        canvas.ellipse(side * 78, -32, 28, 26, fur)
-        canvas.ellipse(side * 50, 52, 48, 92, (50, 56, 84), -side * 16)
-        canvas.ellipse(side * 66, 98, 40, 26, BLACK)
-    # Wheel, exhaust pipes
-    canvas.box(0, 124, 46, 108, BLACK, 20)
-    for groove in range(5):
-        canvas.box(0, 96 + groove * 19, 34, 5, (74, 74, 94), 2, outlined=False)
-    for side in (-1, 1):
-        canvas.ellipse(side * 44, 112, 30, 34, chrome)
-        canvas.ellipse(side * 44, 112, 17, 20, BLACK, outlined=False)
-    # Body of the motorcycle
-    canvas.polygon([(-44, 24), (44, 24), (34, 92), (-34, 92)], red)
-    canvas.polygon([(-34, 74), (34, 74), (32, 92), (-32, 92)], dark_red, False)
-    canvas.box(0, 46, 54, 18, (255, 96, 70), 8)
-    canvas.box(0, 46, 40, 8, (255, 210, 190), 4, outlined=False)
-    canvas.box(0, 78, 40, 20, WHITE, 3)
-    canvas.box(0, 78, 24, 5, (80, 90, 130), 2, outlined=False)
-    # Back of the rider
-    canvas.ellipse(0, -24, 110, 116, jacket)
-    canvas.ellipse(0, 26, 92, 34, (44, 62, 116), outlined=False)
-    canvas.polygon(
-        [(-7, -50), (16, -50), (4, -28), (20, -28), (-10, 8), (-2, -18), (-18, -18)],
-        (255, 214, 70),
-        outlined=False,
-    )
-    # Mane going out of the helmet
-    for step in range(11):
-        angle = math.radians(-20 + step * 22)
-        x, y = 50 * math.cos(angle), -104 + 42 * math.sin(angle)
-        canvas.ellipse(x, y, 32, 32, mane)
-    canvas.ellipse(0, -104, 92, 78, mane, outlined=False)
-    for side in (-1, 1):
-        canvas.ellipse(side * 38, -152, 26, 26, fur)
-    canvas.ellipse(0, -124, 92, 86, red)
-    canvas.box(0, -126, 16, 78, WHITE, 6, outlined=False)
-    canvas.ellipse(-26, -144, 18, 24, (255, 150, 140), 25, outlined=False)
-    return canvas.get()
-
-
 def create_car(color) -> pygame.Surface:
     canvas = Canvas(250, 190, offset=(0, 4))
     dark = [int(c * 0.7) for c in color]

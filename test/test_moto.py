@@ -4,6 +4,7 @@ import random
 import pygame
 import pytest
 
+from quatro.control.camera.fake import UP, FakeBody as Player
 from quatro.control.camera.lean import compute_hands_tilt
 from quatro.control.lean_control import steering_from_hands, steering_from_lean
 from quatro.control.properties import WEBCAM
@@ -137,6 +138,9 @@ def test_win_by_leaning(monkeypatch):
         current_hands = (0.0, 1.0)
 
         def process_webcam(self):
+            # Both arms up: the motorcyclist in the middle
+            player.step(1 / 30)
+            self.last_keypoints = player.last_keypoints
             if self.race is not None and self.race.time > 0:
                 tilt = 45 * min(max(drive(self.race), -1), 1)
                 self.current_hands = (tilt, 1.0)
@@ -144,6 +148,8 @@ def test_win_by_leaning(monkeypatch):
         def release_resources(self):
             self.released = True
 
+    player = Player()
+    player.hands = UP
     body = FakeBody()
 
     def create_race():
