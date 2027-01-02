@@ -98,6 +98,12 @@ MUSICS = tuple(
         "frog",
         "fireflies",
         "rocket",
+        "plane",
+        "bird",
+        "scooter",
+        "express",
+        "statue",
+        "guitar",
         "portal",
         "finale",
     )
