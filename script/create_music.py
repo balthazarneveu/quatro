@@ -1084,6 +1084,158 @@ def savanna() -> Song:
     return song
 
 
+def surf() -> Song:
+    """Sunny guitars on the waves"""
+    song = Song(126, 24, C, MIXOLYDIAN, room=2.0)
+    beach = (1, 1, 4, 1, 6, 4, (2, 5), 1)
+    form = ((0, beach), (8, BRIDGE_CHORDS), (16, beach))
+    bass = song.track(double_bass, -5, 0, 0.05)
+    strums = song.track(guitar, -8, -0.35, 0.35)
+    water = song.track(harp, -12, 0.4, 0.45)
+    line = ((0, 1, 0.8), (1.5, 1, 0.4), (2, 5, 0.8), (3, 6, 0.8))
+    for start, part in form:
+        bass.bass(start, part, line)
+        strums.chords(start, part, "..x...x...x.x.o.", 66, length=0.3)
+        water.arpeggio(start, part, (0, 1, 2, 3, 4, 3, 2, 1), 60, length=0.7)
+    lead = song.track(guitar, -1, 0.1, 0.45)
+    lead.melody(0, THEME, SYNCOPATED, 1, legato=0.9)
+    lead.melody(16, THEME, SYNCOPATED, 1, legato=0.9)
+    organ = song.track(electric_piano, -4, -0.1, 0.35)
+    organ.melody(8, BRIDGE, SYNCOPATED, 1)
+    organ.melody(16, SECOND, SYNCOPATED, 1, 0.8)
+    song.drum("kick", -8, 0, 0.02).hits(0, 24, "x.....x.x.......")
+    song.drum("snare", -12, 0.05, 0.2).hits(0, 24, "....x..x....x...")
+    song.drum("shaker", -18, 0.3).hits(0, 24, "x-o-x-o-x-o-x-o-")
+    song.drum("cymbal", -17, -0.3, 0.4).hits(0, 24, "x|.|.|.")  # Waves
+    return song
+
+
+def dino() -> Song:
+    """Heavy steps and light hearts in the jungle"""
+    song = Song(116, 24, F, MIXOLYDIAN, room=1.6)
+    jungle = (1, 1, 7, 4, 1, 1, (4, 5), 1)
+    form = ((0, jungle), (8, BRIDGE_CHORDS), (16, jungle))
+    low = song.track(tuba, -4, 0, 0.12)
+    wood = song.track(deep_marimba, -7, -0.35, 0.2)
+    for start, part in form:
+        low.bass(start, part, ((0, 1, 0.7), (1, 5, 0.5), (2, 1, 0.7), (3, 5, 0.5)))
+        wood.arpeggio(start, part, (None, 1, 2, None, 0, 2, None, 1), 58, length=0.4)
+    lead = song.track(clarinet, -2, 0.1, 0.25)
+    lead.melody(0, THEME, BOUNCY, 0, legato=0.6)
+    wind = song.track(flute, -3, -0.1, 0.3)
+    wind.melody(16, THEME, BOUNCY, 1, legato=0.7)
+    horns = song.track(brass, -3, -0.15, 0.4)  # The giants
+    horns.melody(8, BRIDGE, STRAIGHT, -1)
+    horns.melody(16, SECOND, STRAIGHT, 0, 0.7)
+    song.drum("timpani", -11, 0, 0.2).hits(0, 24, "x.......o.......")
+    song.drum("tumba", -10, -0.3).hits(0, 24, "x..x..x.x..x..x.")
+    song.drum("conga", -12, 0.35).hits(0, 24, "..x...xo..x...xx")
+    song.drum("wood", -18, 0.45).hits(0, 24, "x.x...x.x.x...x.")
+    return song
+
+
+def giant() -> Song:
+    """Slow and tender: a big heart above a small town"""
+    song = Song(76, 16, B_FLAT, room=2.6)
+    form = ((0, THEME_CHORDS), (8, BRIDGE_CHORDS))
+    air = song.track(strings, -9, 0, 0.45)
+    bass = song.track(tuba, -8, 0, 0.15)
+    town = song.track(music_box, -11, 0.4, 0.4)
+    for start, part in form:
+        air.chords(start, part, "x", 60)
+        bass.bass(start, part, ((0, 1, 1.6), (2, 5, 1.4)))
+        town.arpeggio(start, part, (0, 2, 1, 2, 3, 2, 1, 2), 72, length=0.5)
+    lead = song.track(clarinet, -2, -0.1, 0.4)
+    lead.melody(0, THEME, STRAIGHT, 0)
+    high = song.track(flute, -3, 0.15, 0.45)
+    high.melody(8, BRIDGE, STRAIGHT, 1, 0.9)
+    high.melody(4, SECOND[4:], STRAIGHT, 1, 0.6)
+    song.drum("heart", -11, 0, 0.1).hits(0, 16, "x.......o.......")
+    song.drum("triangle", -23, 0.5, 0.5).hits(0, 16, "x...|....|....|....")
+    song.drum("brush", -20, -0.3).hits(4, 12, "..o...o...o...o.")
+    return song
+
+
+def pizza() -> Song:
+    """Tarantella in the kitchen, 6/8"""
+    song = Song(132, 32, D, MINOR, beats=3, room=1.0)
+    cook = (1, 1, 4, 1, 1, 4, 5, 1)
+    sunny = (3, 7, 3, 7, 6, 4, 5, 5)
+    form = ((0, cook), (8, sunny), (16, cook), (24, sunny))
+    bass = song.track(double_bass, -4, 0, 0.05)
+    strums = song.track(guitar, -7, -0.35, 0.15)
+    for start, part in form:
+        bass.bass(start, part, ((0, 1, 0.9), (1.5, 5, 0.9)))
+        strums.chords(start, part, ".xx.xx", 64, length=0.25)
+    lead = song.track(clarinet, -2, 0.1, 0.2)
+    lead.melody(0, THEME, GALLOP, 1, legato=0.7)
+    lead.melody(24, BRIDGE, GALLOP, 1, legato=0.7)
+    mandolin = song.track(pluck, -2, -0.1, 0.25)
+    mandolin.melody(8, BRIDGE, GALLOP, 1)
+    mandolin.melody(16, THEME, GALLOP, 1)
+    mandolin.melody(16, SECOND, GALLOP, 1, 0.8)
+    song.drum("bells", -17, 0.3, 0.15).hits(0, 32, "x.ox.o")  # Tambourine
+    song.drum("conga", -12, -0.25).hits(0, 32, "x..o.o")
+    song.drum("kick", -11, 0, 0.02).hits(0, 32, "x..x..")
+    song.drum("clap", -15, 0.1).hits(16, 16, "...x..")
+    return song
+
+
+def weather() -> Song:
+    """Wind, drops and rays of sun"""
+    song = Song(98, 24, F, LYDIAN, room=2.8)
+    sky = (1, 2, 6, 4, 1, 2, (4, 5), 1)
+    form = ((0, sky), (8, BRIDGE_CHORDS), (16, sky))
+    wind = song.track(warm_pad, -9, 0, 0.5)
+    rain = song.track(celesta, -9, 0.4, 0.45)
+    bass = song.track(double_bass, -8, 0, 0.08)
+    for start, part in form:
+        wind.chords(start, part, "x", 62)
+        rain.arpeggio(start, part, (4, None, 2, 3, None, 1, 2, None), 70, length=0.4)
+        bass.bass(start, part, ((0, 1, 1.7), (2, 5, 0.9), (3, 8, 0.8)))
+    lead = song.track(harp, 0, -0.1, 0.45)
+    lead.melody(0, THEME, STRAIGHT, 1)
+    sun = song.track(strings, -3, 0.1, 0.45)
+    sun.melody(8, BRIDGE, STRAIGHT, 1)
+    sun.melody(16, THEME, STRAIGHT, 1, 0.9)
+    lead.melody(16, SECOND, STRAIGHT, 1, 0.8)
+    song.drum("sweep", -18, 0.3, 0.4).hits(0, 24, "x.......|..o.....")
+    song.drum("heart", -12, 0, 0.08).hits(4, 20, "x.....o.x.......")
+    song.drum("shaker", -21, -0.3, 0.2).hits(8, 16, "x-o-x-o-x-o-x-o-")
+    song.drum("timpani", -19, 0, 0.5).hits(7, 17, "x|" + "|".join(["."] * 7))
+    return song
+
+
+def paint() -> Song:
+    """Splashes of colors: every instrument has its own"""
+    song = Song(120, 24, F, swing=0.6, room=1.2)
+    play = (1, 6, 2, 5, 1, 6, (2, 5), 1)
+    form = ((0, play), (8, BRIDGE_CHORDS), (16, play))
+    bass = song.track(pizzicato, -3, 0, 0.12)
+    keys = song.track(electric_piano, -9, -0.35, 0.2)
+    drops = song.track(marimba, -10, 0.4, 0.25)
+    for start, part in form:
+        bass.bass(start, part, ((0, 1, 0.5), (1, 3, 0.5), (2, 5, 0.5), (3, 3, 0.5)))
+        keys.chords(start, part, "....x.......x.o.", 64, length=0.3)
+        drops.arpeggio(
+            start, part, (None, 3, 4, None, None, 5, 3, None), 69, length=0.3
+        )
+    first = song.track(marimba, -1, 0.1, 0.25)
+    first.melody(0, THEME[:4], BOUNCY, 1)
+    second = song.track(flute, -3, -0.15, 0.3)
+    second.melody(4, THEME[4:], BOUNCY, 1, legato=0.7)
+    horns = song.track(brass, -4, 0.15, 0.25)
+    horns.melody(8, BRIDGE[:4], SYNCOPATED, 0, legato=0.6)
+    first.melody(12, BRIDGE[4:], SYNCOPATED, 1)
+    second.melody(16, THEME, BOUNCY, 1, legato=0.7)
+    horns.melody(16, SECOND, BOUNCY, 0, 0.7, legato=0.6)
+    song.drum("kick", -8, 0, 0.02).hits(0, 24, "x.......x.......")
+    song.drum("brush", -13, 0.15).hits(0, 24, "....x.......x..o")
+    song.drum("rim", -17, -0.3).hits(8, 16, "..x...x...x...x.")
+    song.drum("shaker", -18, 0.3).hits(0, 24, "x..ox..ox..ox..o")
+    return song
+
+
 def portal() -> Song:
     """The theme, plainly, in the magic tunnel. Twice faster: the whole theme in 16 s"""
     song = Song(120, 8, F, room=3.2)
@@ -1161,6 +1313,12 @@ PIECES = {
         snow,
         roofs,
         savanna,
+        surf,
+        dino,
+        giant,
+        pizza,
+        weather,
+        paint,
         portal,
         finale,
     )

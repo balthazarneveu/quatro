@@ -243,9 +243,9 @@ def test_a_crash_does_not_stop_everything(monkeypatch, method, choice, phase):
 
 
 def test_rows():
-    rows = split_rows(list(WORLDS))
-    assert sum(len(row) for row in rows) == len(WORLDS)
-    assert [len(row) for row in rows[:3]] == [5, 4, 5]
+    for count, sizes in ((17, [5, 4, 5, 3]), (23, [5, 4, 5, 4, 5]), (29, 5 * [5] + [4])):
+        rows = split_rows([str(index) for index in range(count)])
+        assert [len(row) for row in rows] == sizes
 
 
 def test_quit_while_loading():

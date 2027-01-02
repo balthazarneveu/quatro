@@ -45,6 +45,12 @@ WORLDS = {
     "snow": World("snow", "SnowScene", (140, 210, 255), True),
     "roofs": World("roofs", "RoofsScene", (255, 150, 90), True),
     "savanna": World("savanna", "SavannaScene", (255, 180, 60), True),
+    "surf": World("surf", "SurfScene", (60, 200, 230), False),
+    "dino": World("dino", "DinoScene", (120, 220, 110), True),
+    "giant": World("giant", "GiantScene", (255, 170, 130), True),
+    "pizza": World("pizza", "PizzaScene", (255, 100, 70), True),
+    "weather": World("weather", "WeatherScene", (150, 190, 255), True),
+    "paint": World("paint", "PaintScene", (255, 110, 220), True),
 }
 
 

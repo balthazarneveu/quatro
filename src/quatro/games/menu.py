@@ -12,9 +12,11 @@ from quatro.games.worlds import WORLDS
 from quatro.graphics.tunnel import LIGHT, create_star, rainbow
 
 ADVENTURE = "adventure"
-TILE_SIZE = 126  # Pixels
+TILE_SIZE = 120  # Pixels
 ROW_HEIGHT = 166
 FIRST_ROW = 468
+HONEYCOMB = 23  # Largest number of worlds. With more of them: a simple grid
+GRID_ROW_HEIGHT, GRID_FIRST_ROW = 147, 452
 COLUMN_WIDTH = 0.195  # Relative to the width of the screen
 PORTAL_Y, PORTAL_RADIUS = 200, 150
 PORTAL_COLORS = 7
@@ -26,10 +28,11 @@ HOME_MARGIN = 54
 
 
 def split_rows(names: Sequence[str]) -> List[Sequence[str]]:
-    """Honeycomb: rows of 5 and 4 worlds, one after the other"""
+    """Honeycomb: rows of 5 and 4 worlds, one after the other. Or a grid"""
+    small_row = SMALL_ROW if len(names) <= HONEYCOMB else LARGE_ROW
     rows, start = [], 0
     while start < len(names):
-        size = SMALL_ROW if len(rows) % 2 else LARGE_ROW
+        size = small_row if len(rows) % 2 else LARGE_ROW
         rows.append(names[start : start + size])
         start += size
     return rows
@@ -46,10 +49,13 @@ class Menu:
         self.pictures = pictures
         self.time = 0.0
         self.centers: Dict[str, pygame.Vector2] = {}
+        first, height = FIRST_ROW, ROW_HEIGHT
+        if len(pictures) > HONEYCOMB:
+            first, height = GRID_FIRST_ROW, GRID_ROW_HEIGHT
         for row, names in enumerate(split_rows(list(pictures))):
             for column, name in enumerate(names):
                 x = 0.5 + (column - (len(names) - 1) / 2) * COLUMN_WIDTH
-                y = (FIRST_ROW + row * ROW_HEIGHT) * self.zoom
+                y = (first + row * height) * self.zoom
                 self.centers[name] = pygame.Vector2(x * self.width, y)
         self.portal = pygame.Vector2(self.width / 2, PORTAL_Y * self.zoom)
         # The sky is darker behind the pictures

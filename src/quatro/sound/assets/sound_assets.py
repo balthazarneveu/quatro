@@ -118,6 +118,12 @@ MUSICS = tuple(
         "snow",
         "roofs",
         "savanna",
+        "surf",
+        "dino",
+        "giant",
+        "pizza",
+        "weather",
+        "paint",
         "portal",
         "finale",
     )
