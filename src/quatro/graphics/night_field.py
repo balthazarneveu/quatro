@@ -8,7 +8,6 @@ from typing import List, Tuple
 import pygame
 
 from quatro.engine.planes import Floor, WallElement
-from quatro.engine.primitives import Ellipse, Polygon, Shape
 from quatro.graphics.depth_sprite import (
     DepthSprite,
     add_fog,
@@ -33,26 +32,37 @@ class Path(Floor):
 
     EDGE = 0.13  # Width of the shaded part, relative to the path
 
-    def get_shapes(self) -> List[Shape]:
+    def draw(self, screen: pygame.Surface) -> None:
+        """Many slices: both sides are projected once, without any intermediate shape"""
+        min_distance = self.get_min_distance()
+        back = max(self.z + self.z_size / 2, min_distance)
+        front = max(self.z - self.z_size / 2, min_distance)
+        self.back, self.front = back, front
+        half = self.xy_size[0] / 2
+        sides = []
+        for x in (self.x - half, self.x + half):
+            for z in (back, front):
+                point = self.camera.project(pygame.Vector3(x, self.y, z))
+                if point is None:
+                    return
+                sides.append(point)
+        left_back, left_front, right_back, right_front = sides
         # self.color only carries a random intensity: keep the variations subtle
         light = 0.82 + 0.18 * self.color[0] / 255
         color = apply_fog([c * light for c in PATH_COLOR], self.z)
         edge_color = apply_fog([c * light for c in PATH_EDGE_COLOR], self.z)
-        half = self.xy_size[0] / 2
-        inner = half * (1 - 2 * self.EDGE)
-        return [
-            Polygon(self._slice(-half, -inner), edge_color),
-            Polygon(self._slice(inner, half), edge_color),
-            Polygon(self._slice(-inner, inner), color),
-        ]
-
-    def _slice(self, left: float, right: float) -> List[pygame.Vector3]:
-        return [
-            pygame.Vector3(self.x + left, self.y, self.back),
-            pygame.Vector3(self.x + right, self.y, self.back),
-            pygame.Vector3(self.x + right, self.y, self.front),
-            pygame.Vector3(self.x + left, self.y, self.front),
-        ]
+        corners = (left_back, right_back, right_front, left_front)
+        pygame.draw.polygon(screen, edge_color, corners)
+        # All the points of one end are at the same distance: linear
+        edge_back = (right_back - left_back) * self.EDGE
+        edge_front = (right_front - left_front) * self.EDGE
+        corners = (
+            left_back + edge_back,
+            right_back - edge_back,
+            right_front - edge_front,
+            left_front + edge_front,
+        )
+        pygame.draw.polygon(screen, color, corners)
 
 
 class Pebble(Floor):
@@ -63,15 +73,22 @@ class Pebble(Floor):
         self.size = random.uniform(0.5, 1.5)
         self.light = random.uniform(0.9, 1.5)
 
-    def get_shapes(self) -> List[Shape]:
+    def draw(self, screen: pygame.Surface) -> None:
+        self.back = max(self.z + self.z_size / 2, self.get_min_distance())
         center = pygame.Vector3(self.x, self.y, self.back)
+        projection = self.camera.project_with_scale(center)
+        if projection is None:
+            return
+        x, y, scale = projection
+        size = self.size * scale
         color = apply_fog([min(c * self.light, 255) for c in PATH_COLOR], self.z)
         shade = apply_fog(PATH_EDGE_COLOR, self.z)
-        below = center - pygame.Vector3(0, self.size * 0.15, 0)
-        return [
-            Ellipse(below, self.size * 1.15, self.size * 0.5, shade),
-            Ellipse(center, self.size, self.size * 0.45, color),
-        ]
+        for width, height, shift, tint in (
+            (1.15 * size, 0.5 * size, 0.15 * size, shade),
+            (size, 0.45 * size, 0.0, color),
+        ):
+            rect = pygame.Rect(x - width / 2, y + shift - height / 2, width, height)
+            pygame.draw.ellipse(screen, tint, rect)
 
 
 @lru_cache(maxsize=None)
