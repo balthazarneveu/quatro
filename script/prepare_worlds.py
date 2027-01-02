@@ -20,7 +20,9 @@ from quatro.system import disk_cache  # noqa: E402
 
 SIZE = (720, 1280)  # Of the screen
 VARIANTS = {"bird": len(RIVERS)}
-VARIANTS.update(dict.fromkeys(("plane", "giant", "pizza", "paint", "panda"), 1))
+VARIANTS.update(
+    dict.fromkeys(("plane", "giant", "pizza", "paint", "panda", "camel"), 1)
+)
 
 
 def main() -> None:
