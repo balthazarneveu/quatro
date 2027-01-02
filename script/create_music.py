@@ -1236,6 +1236,156 @@ def paint() -> Song:
     return song
 
 
+def panda() -> Song:
+    """Koto and bamboo flute, lanterns in the evening"""
+    song = Song(96, 24, D, room=2.4)
+    garden = (1, 6, 4, 1, 1, 6, (2, 5), 1)
+    form = ((0, garden), (8, BRIDGE_CHORDS), (16, garden))
+    koto = song.track(pluck, -6, -0.35, 0.3)
+    bass = song.track(pizzicato, -7, 0, 0.15)
+    air = song.track(warm_pad, -13, 0, 0.5)
+    for start, part in form:
+        koto.arpeggio(start, part, (0, None, 2, 3, None, 2, 4, None), 62, length=0.8)
+        bass.bass(start, part, ((0, 1, 1.2), (2.5, 5, 0.9)))
+        air.chords(start, part, "x", 62)
+    bamboo = song.track(flute, -1, 0.15, 0.45)
+    bamboo.melody(0, THEME, STRAIGHT, 1)
+    bamboo.melody(16, THEME, STRAIGHT, 1)
+    koto_lead = song.track(harp, -2, -0.15, 0.4)
+    koto_lead.melody(8, BRIDGE, STRAIGHT, 1)
+    koto_lead.melody(16, SECOND, STRAIGHT, 1, 0.75)
+    song.drum("wood", -17, 0.4, 0.3).hits(0, 24, "x.....x...x.....|x.....x...x.x.o.")
+    song.drum("tom", -13, -0.1, 0.25).hits(0, 24, "x.........o.....")
+    song.drum("triangle", -22, 0.45, 0.5).hits(0, 24, "x...|....|..x.|....")
+    return song
+
+
+def raindrop() -> Song:
+    """Drops on the leaves, each of them with its own little note"""
+    song = Song(84, 20, B_FLAT, LYDIAN, room=3.0)
+    sky = (1, 2, 6, 4, 1, 2, (4, 5), 1)
+    form = ((0, sky), (8, BRIDGE_CHORDS), (16, sky[4:]))
+    light = song.track(pad, -11, 0, 0.5)
+    drops = song.track(celesta, -7, 0.35, 0.5)
+    water = song.track(harp, -9, -0.4, 0.45)
+    for start, part in form:
+        light.chords(start, part, "x", 64)
+        drops.arpeggio(
+            start, part, (None, 4, None, 2, None, None, 5, 3), 74, length=0.4
+        )
+        water.arpeggio(start, part, (0, 1, 2, 3, 2, 1, 2, 1), 60)
+    lead = song.track(music_box, -1, -0.1, 0.4)
+    lead.melody(0, THEME, STRAIGHT, 1)
+    lead.melody(16, THEME[4:], STRAIGHT, 1)
+    wind = song.track(flute, -4, 0.15, 0.45)
+    wind.melody(8, BRIDGE, STRAIGHT, 1, 0.9)
+    wind.melody(16, SECOND[4:], STRAIGHT, 1, 0.7)
+    song.track(sub_bass, -13, 0, 0.1).bass(0, sky, ((0, 1, 3.5),), -1)
+    song.drum("triangle", -23, 0.5, 0.6).hits(0, 20, "x...|..o.")
+    return song
+
+
+def koala() -> Song:
+    """Yawning in the sun: a lazy tuba, then everybody hurries up"""
+    song = Song(104, 24, F, MIXOLYDIAN, swing=0.66, room=1.4)
+    lazy = (1, 1, 4, 1, 1, 7, (4, 5), 1)
+    form = ((0, lazy), (8, BRIDGE_CHORDS), (16, lazy))
+    low = song.track(tuba, -4, 0, 0.12)
+    strums = song.track(guitar, -9, -0.35, 0.25)
+    for start, part in form[:1]:
+        low.bass(start, part, ((0, 1, 1.4), (2, 5, 1.2)))
+        strums.chords(start, part, "....x.......x...", 64, length=0.5)
+    for start, part in form[1:]:
+        low.bass(start, part, ((0, 1, 0.7), (1, 3, 0.6), (2, 5, 0.7), (3, 6, 0.6)))
+        strums.chords(start, part, "..x...x...x...x.", 64, length=0.3)
+    sleepy = song.track(clarinet, -1, 0.1, 0.3)
+    sleepy.melody(0, THEME, STRAIGHT, 0)
+    sleepy.melody(8, BRIDGE, BOUNCY, 0, legato=0.7)
+    quick = song.track(marimba, -2, 0.3, 0.25)
+    quick.melody(16, THEME, BOUNCY, 1)
+    sleepy.melody(16, SECOND, BOUNCY, 0, 0.75, legato=0.7)
+    song.drum("brush", -15, 0.2).hits(0, 8, "....x.......x...")
+    song.drum("wood", -18, -0.4, 0.2).hits(0, 24, "x.....x...x.....")
+    song.drum("conga", -12, 0.3).hits(8, 16, "x..x..x.x..x..xo")
+    song.drum("kick", -10, 0, 0.02).hits(8, 16, "x.......x.......")
+    song.drum("shaker", -18, -0.25).hits(16, 8, "x-o-x-o-x-o-x-o-")
+    return song
+
+
+def dolphin() -> Song:
+    """Leaps in the sun: bright and quick"""
+    song = Song(122, 24, D, LYDIAN, room=2.0)
+    waves = (1, 2, 1, 2, 6, 2, (4, 5), 1)
+    form = ((0, waves), (8, BRIDGE_CHORDS), (16, waves))
+    bass = song.track(double_bass, -6, 0, 0.05)
+    sea = song.track(pad, -11, 0, 0.45)
+    spray = song.track(marimba, -8, 0.4, 0.3)
+    for start, part in form:
+        bass.bass(start, part, ((0, 1, 1.3), (1.5, 1, 0.5), (2.5, 5, 1.2)))
+        sea.chords(start, part, "x", 64)
+        spray.arpeggio(start, part, (0, 1, 3, 2, 4, 3, 5, 3), 64, length=0.4)
+    lead = song.track(flute, -1, -0.15, 0.35)
+    lead.melody(0, THEME, SYNCOPATED, 1)
+    violins = song.track(strings, -2, 0.1, 0.4)
+    violins.melody(8, BRIDGE, SYNCOPATED, 1)
+    violins.melody(16, THEME, SYNCOPATED, 1)
+    lead.melody(16, SECOND, SYNCOPATED, 1, 0.9)
+    song.drum("kick", -9, 0, 0.03).hits(0, 24, "x.....x...x.....")
+    song.drum("clap", -16, 0.1, 0.25).hits(8, 16, "....x.......x...")
+    song.drum("shaker", -18, 0.3).hits(0, 24, "x-o-x-o-x-o-x-o-")
+    song.drum("cymbal", -18, -0.3, 0.4).hits(0, 24, "..x.|....|....|....")
+    return song
+
+
+def whale() -> Song:
+    """Deep and wide: a very large heart in the ocean"""
+    song = Song(80, 20, C, LYDIAN, room=3.2)
+    deep = (1, 2, 6, 4, 1, 2, (4, 5), 1)
+    form = ((0, deep), (8, BRIDGE_CHORDS), (16, deep[4:]))
+    ocean = song.track(warm_pad, -8, 0, 0.5)
+    heart = song.track(sub_bass, -9, 0, 0.1)
+    stars = song.track(bell, -14, 0.4, 0.5)
+    for start, part in form:
+        ocean.chords(start, part, "x", 58)
+        heart.bass(start, part, ((0, 1, 1.8), (2, 5, 1.6)), -1)
+        stars.arpeggio(start, part, (None, 2, None, 4, None, 3, None, 5), 70)
+    voice = song.track(brass, -2, -0.1, 0.5)  # Of the whale
+    voice.melody(0, THEME, STRAIGHT, -1)
+    voice.melody(16, THEME[4:], STRAIGHT, 0)
+    answer = song.track(strings, -3, 0.15, 0.5)
+    answer.melody(8, BRIDGE, STRAIGHT, 1)
+    answer.melody(4, SECOND[4:], STRAIGHT, 1, 0.6)
+    answer.melody(16, SECOND[4:], STRAIGHT, 1, 0.8)
+    song.drum("timpani", -12, 0, 0.35).hits(0, 20, "x.......|....|x.......|..o.")
+    song.drum("cymbal", -17, -0.3, 0.5).hits(0, 20, "x...|....")
+    return song
+
+
+def rooster() -> Song:
+    """Country dance before the sunrise, wide and bright at the end"""
+    song = Song(116, 24, F, room=1.3)
+    form = ((0, THEME_CHORDS), (8, BRIDGE_CHORDS), (16, THEME_CHORDS))
+    bass = song.track(pizzicato, -4, 0, 0.1)
+    strums = song.track(guitar, -8, -0.35, 0.2)
+    for start, part in form:
+        bass.bass(start, part, ((0, 1, 0.6), (1, 5, 0.5), (2, 1, 0.6), (3, 5, 0.5)))
+        strums.chords(start, part, "..x...x...x...xo", 65, length=0.25)
+    first = song.track(clarinet, -1, 0.1, 0.2)
+    first.melody(0, THEME, BOUNCY, 0, legato=0.6)
+    second = song.track(flute, -2, -0.15, 0.3)
+    second.melody(8, BRIDGE, BOUNCY, 1, legato=0.7)
+    sun = song.track(brass, -2, 0.1, 0.35)
+    sun.melody(16, THEME, STRAIGHT, 0)
+    sun.melody(12, ((5,), (6,), (7,), (8,)), STRAIGHT, -1, 0.7)
+    second.melody(16, SECOND, BOUNCY, 1, 0.8)
+    song.drum("wood", -17, 0.4, 0.15).hits(0, 24, "x.x.o.x.x.x.o.xx")
+    song.drum("kick", -9, 0, 0.02).hits(0, 24, "x.......x.......")
+    song.drum("brush", -13, 0.15).hits(0, 24, "....x.......x..o")
+    song.drum("clap", -15, -0.2, 0.2).hits(16, 8, "....x.......x...")
+    song.drum("cymbal", -16, 0, 0.4).hits(8, 8, "|".join(["."] * 7) + "|..x.")
+    return song
+
+
 def portal() -> Song:
     """The theme, plainly, in the magic tunnel. Twice faster: the whole theme in 16 s"""
     song = Song(120, 8, F, room=3.2)
@@ -1319,6 +1469,12 @@ PIECES = {
         pizza,
         weather,
         paint,
+        panda,
+        raindrop,
+        koala,
+        dolphin,
+        whale,
+        rooster,
         portal,
         finale,
     )

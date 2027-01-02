@@ -70,6 +70,31 @@ def test_missed_rings_are_easier():
     assert events[0] != RING and RING in events
 
 
+def test_dive_close_to_the_ground():
+    flight = Flight(60)
+    fly(flight, 2)
+    height, position = flight.y, flight.position
+    fly(flight, 2.2, dive=1.0)
+    assert 30 < flight.y < 55 < height - 60
+    assert flight.position - position > 2.3 * SPEED
+    fly(flight, 2.5)
+    assert flight.y > height - 3
+
+
+def test_low_rings_need_a_dive():
+    def count(dive):
+        flight, passed = Flight(60), 0
+        while flight.landing == 0:
+            ring = flight.rings[0] if flight.rings else None
+            low = bool(dive and ring and ring.low)
+            steering = ring.x / MAX_X if ring else 0.0
+            for name, item in flight.update(DT, steering, 1.0, dive=float(low)):
+                passed += name == RING and item.low
+        return passed
+
+    assert count(True) >= 3 and count(True) > count(False)
+
+
 def create_scene(short=True):
     pygame.init()
     screen = pygame.display.set_mode((180, 320))

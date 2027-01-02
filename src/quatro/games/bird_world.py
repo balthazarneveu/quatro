@@ -14,16 +14,20 @@ FRIEND_SPEED = 0.55  # Relative to the bird
 FRIEND_REACH, LIGHT_REACH = (32.0, 0.34), (17.0, 0.24)  # x, height
 HELP = 0.25  # Larger after each missed friend
 NUM_LIGHTS = 5
+DIVE_RATE = 1.1  # Range of heights per second
+SKIM = -0.22  # Lowest height, just above the water. Only during a dive
+SWOOP = 0.8  # Push given by a dive, when the bird opens its wings again
 LANDING = 420.0  # Distance to the nest
 THERMAL_RADIUS = 30.0
 
-LIGHT, FRIEND, LATE, THERMAL, FLAP, HOME = (
+LIGHT, FRIEND, LATE, THERMAL, FLAP, HOME, SWOOPED = (
     "light",
     "friend",
     "late",
     "thermal",
     "flap",
     "home",
+    "swooped",
 )
 
 
@@ -75,6 +79,7 @@ class Stork:
         self.speed = SPEED
         self.x = self.bank = 0.0
         self.height, self.rise = 0.45, 0.0
+        self.diving = self.speed_up = 0.0  # speed_up: energy of the dive, up to 1
         self.joined = self.missed = self.caught = 0
         self.home = False
         self.since_flap = 10.0
@@ -104,6 +109,12 @@ class Stork:
                     )
                 )
             x, height = next_x, next_height
+            if index % 2 == 0 and index < count - 1:
+                # Down to the river: lights just above the water
+                for step, low in enumerate((0.12, *7 * (0.7 * SKIM,))):
+                    there = position + (1.0 + 0.4 * step) * SPEED
+                    self.lights.append(Target(there, 0.25 * next_x, low))
+                x, height = 0.25 * next_x, 0.1
             if index % 2 == 1 and index < count - 1:
                 # Warm air, far enough from the lights
                 there = position + 2.2 * SPEED
@@ -152,6 +163,7 @@ class Stork:
         energy: float = 0.0,
         flapped: bool = False,
         playing: bool = True,
+        dive: float = 0.0,
     ) -> List[Tuple[str, Optional[Target]]]:
         """
         Args:
@@ -159,6 +171,7 @@ class Stork:
             spread: 1 when the arms are straight
             energy: 0 to 1, of the arms
             flapped: when the arms have just gone down
+            dive: 1 to go down to the river
         """
         events: List[Tuple[str, Optional[Target]]] = []
         self.since_flap += dt
@@ -169,7 +182,11 @@ class Stork:
                 self.since_flap = 0.0
                 events.append((FLAP, None))
         else:
-            steering, spread, energy = 0.0, 1.0, 0.0
+            steering, spread, energy, dive = 0.0, 1.0, 0.0, 0.0
+        # The arms also go down when they flap
+        if self.since_flap < 0.9 or energy > 0.55 or self.landing > 0:
+            dive = 0.0
+        self.diving = approach(self.diving, dive, dt, 0.1)
         self._climb(dt, spread, energy, events)
         self._steer(dt, min(max(steering, -1.0), 1.0))
         self._advance(dt, playing)
@@ -181,6 +198,20 @@ class Stork:
         return events
 
     def _climb(self, dt: float, spread: float, energy: float, events: list) -> None:
+        if self.diving > 0.3:
+            if self.height > SKIM + 0.03:
+                self.speed_up = min(self.speed_up + 1.4 * dt, 1.0)
+            self.rise = approach(self.rise, -DIVE_RATE * self.diving, dt, 0.22)
+            self.height += self.rise * dt
+            if self.height < SKIM:
+                self.height, self.rise = SKIM, 0.0
+            return
+        if self.speed_up > 0.35:
+            self.rise = SWOOP * self.speed_up
+            events.append((SWOOPED, None))
+        self.speed_up = 0.0
+        if self.height < 0.0:  # Out of the spray
+            self.rise = max(self.rise, 0.3)
         active = spread > 0.4 or self.since_flap < 1.2
         glide = GLIDE if active else SINK
         if energy > 0.3:  # Small moves also help
@@ -195,9 +226,9 @@ class Stork:
                     events.append((THERMAL, thermal))
         self.rise = approach(self.rise, glide, dt, 0.65)
         height = self.height + self.rise * dt
-        if height > 1.0 or height < 0.0:  # Soft limits
+        if height > 1.0 or height < 0.0 > self.rise:  # Soft limits
             self.rise = approach(self.rise, 0.0, dt, 0.1)
-        self.height = min(max(height, 0.0), 1.0)
+        self.height = min(max(height, min(self.height, 0.0)), 1.0)
 
     def _steer(self, dt: float, steering: float) -> None:
         freedom = 1 - self.landing
@@ -214,6 +245,7 @@ class Stork:
         speed = min(max(left / time_left, 0.85 * SPEED), 1.15 * SPEED)
         if not playing and not self.home:
             speed = 0.35 * SPEED if left > LANDING else speed
+        speed *= 1 + 0.4 * self.diving
         speed = min(speed, 0.9 * max(left, 0.0) + 3)
         self.speed = approach(self.speed, speed if left > 0 else 0.0, dt, 0.25)
         self.position = min(self.position + self.speed * dt, self.length)
@@ -229,7 +261,8 @@ class Stork:
                     and abs(target.height - self.height) < 0.5
                 ):
                     target.x += (self.x - target.x) * strength
-                    target.height += (self.height - target.height) * strength
+                    if target.height > 0:  # The others stay on the river
+                        target.height += (self.height - target.height) * strength
         for targets, (reach_x, reach_height) in (
             (self.lights, LIGHT_REACH),
             (self.friends, FRIEND_REACH),

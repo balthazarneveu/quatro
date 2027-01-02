@@ -8,7 +8,7 @@ from typing import List
 
 import pygame
 
-from quatro.control.camera.fake import FakeBody
+from quatro.control.camera.fake import DOWN, FakeBody
 from quatro.games.bird_world import (
     FLAP,
     FRIEND,
@@ -17,6 +17,7 @@ from quatro.games.bird_world import (
     LIGHT,
     MAX_X,
     NEST_Y,
+    SWOOPED,
     THERMAL,
     Stork,
     Target,
@@ -37,6 +38,7 @@ from quatro.graphics.animation.bird_land import (
 )
 from quatro.graphics.animation.bird_sprites import BENDS, WING_LEVELS
 from quatro.graphics.flight_view import Billboard, FlightView, fog_amount
+from quatro.graphics.pictograms import DIVE
 from quatro.graphics.pictograms import FLAP as FLAP_HINT
 from quatro.graphics.pictograms import PLANE
 from quatro.sound.sound import play_sound
@@ -48,6 +50,9 @@ CAMERA_ROLL, CAMERA_YAW = 0.1, 0.05  # radians
 MAX_BANK = 28  # degrees
 BEAT = 0.95  # seconds, of the wings of the friends
 NUM_MOTES = 26
+FISH_LEAP = 0.9  # seconds
+SPRAY_Y = 24.0  # Under this height, the bird touches the water
+WATER = [(255, 255, 255), (206, 240, 246), (150, 214, 226)]
 GOLD = [(255, 232, 150), (255, 206, 100), (255, 250, 226)]
 FEATHERS = [(255, 255, 255), (236, 232, 240), (214, 210, 226)]
 MELODY = tuple(f"chime_{index}" for index in range(5))
@@ -74,6 +79,34 @@ def rotate(image: pygame.Surface, angle: int) -> pygame.Surface:
     return pygame.transform.rotozoom(image, angle, 1.0) if angle else image
 
 
+def create_fish(angle: float) -> pygame.Surface:
+    """Silver and pink, swimming to the right. angle: nose up, in degrees"""
+    image = pygame.Surface((240, 240), pygame.SRCALPHA)
+    dark, back, belly = (62, 92, 122), (132, 186, 208), (255, 214, 206)
+    tail = [(70, 120), (22, 78), (38, 120), (22, 162)]
+    fin = [(104, 92), (126, 62), (150, 92)]
+    for points in (tail, fin):
+        pygame.draw.polygon(image, (246, 150, 132), points)
+        pygame.draw.polygon(image, dark, points, 6)
+    body = pygame.Rect(52, 82, 160, 76)
+    pygame.draw.ellipse(image, back, body)
+    image.set_clip((0, 124, 240, 60))
+    pygame.draw.ellipse(image, belly, body)
+    image.set_clip(None)
+    pygame.draw.ellipse(image, dark, body, 7)
+    pygame.draw.circle(image, (255, 255, 255), (178, 110), 13)
+    pygame.draw.circle(image, (30, 34, 60), (181, 110), 8)
+    return pygame.transform.rotozoom(image, angle, 0.5)
+
+
+@lru_cache(maxsize=60)
+def fold_wings(image: pygame.Surface, level: int) -> pygame.Surface:
+    """level: up to 4"""
+    width, height = image.get_size()
+    size = round(width * (1 - 0.14 * level)), round(height * (1 - 0.02 * level))
+    return pygame.transform.smoothscale(image, size)
+
+
 class Friend:
     """Another stork: waiting ahead, then flying with the player"""
 
@@ -98,6 +131,7 @@ class BirdScene(WorldScene):
         "shimmer_win",
         "flap",
         "whoosh",
+        "splash",
         "magic",
         "sparkle",
         *MELODY,
@@ -120,7 +154,11 @@ class BirdScene(WorldScene):
         self.since_tired = 0.0
         self.notes, self.region = 0, MEADOW
         self.icon_pulse = 0.0
+        self.pitch = 0.0  # Of the camera
         self.party = 0.0  # Since the arrival
+        self.wake: List[tuple] = []  # x, z: two lines on the river
+        self.fish: List[list] = []  # x from the river, z, age (0 to 1)
+        self.skimming = False
         self.flapping = False  # Autopilot
         self.motes = [self._create_mote(random.random()) for _ in range(NUM_MOTES)]
         self.move_camera()
@@ -189,6 +227,13 @@ class BirdScene(WorldScene):
         self.glow = Billboard(
             sprites.create_light((255, 226, 160)), 1, haze, middle, True
         )
+        self.foam = Billboard(
+            sprites.create_light((244, 252, 255)), 1, haze, middle, True
+        )
+        self.fishes = [
+            Billboard(create_fish(angle), 19, haze, middle)
+            for angle in (60, 32, 0, -32, -60)
+        ]
         thermal = sprites.create_thermal((255, 226, 150))
         self.thermal = Billboard(thermal, 62, haze, (0.5, 1.0), True)
         self.tower = Billboard(sprites.create_bell_tower(), 33, haze)
@@ -209,9 +254,8 @@ class BirdScene(WorldScene):
         # The line between the hands is less reliable while they are moving
         steering = motion.bank * (1 - 0.6 * energy) + 0.15 * motion.lean
         steering += motion.side * (0.35 + 0.5 * energy)
-        events = stork.update(
-            dt, steering, motion.spread, energy, motion.flapped, playing
-        )
+        gestures = motion.spread, energy, motion.flapped, playing, motion.dive
+        events = stork.update(dt, steering, *gestures)
         for event, target in events:
             self._react(event, target)
         for friend in self.friends:
@@ -219,6 +263,7 @@ class BirdScene(WorldScene):
         self.icon_pulse = max(0.0, self.icon_pulse - 2 * dt)
         self._move_wings(dt, playing)
         self.move_camera()
+        self._splash(dt)
         self._move_motes(dt)
         self._forget_scenery()
         if playing:
@@ -233,10 +278,15 @@ class BirdScene(WorldScene):
         stork, motion = self.stork, self.motion
         if stork.landing > 0 or self.play_time < 5:
             return
+        target = stork.next_target(1.1)
+        if target and target.height < 0 and stork.diving < 0.3:
+            self.show_hint(DIVE, 0.3)
+            return
         target = stork.next_target(4.5)
         if target and target.height - stork.height > 0.16 and stork.since_flap > 1.3:
             self.show_hint(FLAP_HINT, 0.3)
         lazy = motion.spread < 0.35 and motion.energy < 0.25
+        lazy = lazy and (stork.diving < 0.3 or stork.height < 0)
         self.since_tired = self.since_tired + dt if lazy else 0.0
         if self.since_tired > 1.5 and self.hint_time <= 0:
             self.show_hint(PLANE, 0.3)
@@ -252,7 +302,9 @@ class BirdScene(WorldScene):
         if stork.landing > 0.3 or (active < 0.4 and slow) or stork.rise > 0.3:
             glide = 0.8 * math.cos(2 * math.pi * self.beat)
         target = glide
-        if hands and active > 0.4:
+        if stork.diving > 0.3:
+            target = -0.35  # Folded
+        elif hands and active > 0.4:
             target = min(max(-sum(hands) / len(hands) / 0.95, -1.0), 1.0)
         elif motion.energy > 0.3:
             target = math.cos(2 * math.pi * self.beat * 1.2)
@@ -268,11 +320,53 @@ class BirdScene(WorldScene):
         yaw += CAMERA_YAW * stork.bank
         x = course.x(here) + 0.56 * stork.x - CAMERA_BACK * math.sin(yaw)
         y = CAMERA_UP + 0.8 * stork.y + 0.2 * 72
-        view.horizon = HORIZON * self.height
+        pitch = min(max(1.1 * stork.rise, -1.0), 1.0) * (1 - stork.landing)
+        self.pitch += (pitch - self.pitch) * 0.12
+        view.horizon = (HORIZON + 0.08 * self.pitch) * self.height
         z = here - CAMERA_BACK * math.cos(yaw)
         view.look(x, y, z, yaw, -CAMERA_ROLL * stork.bank)
         view.heading = yaw
         view.sky.set_mood(get_sky_mood(stork.progress))
+
+    def _splash(self, dt: float) -> None:
+        """The wings draw two lines on the river"""
+        stork, zoom = self.stork, self.zoom
+        low = stork.y < SPRAY_Y and stork.landing == 0
+        if low:
+            x, _, z = self.bird_place
+            self.wake.append((x, z))
+            x, y, _ = self._project_bird()
+            if not self.skimming:
+                play_sound("splash")
+                self.particles.burst((x, y), WATER, 40, 620 * zoom, 10 * zoom, 0.8)
+            if random.random() < 20 * dt:
+                place = x + random.choice((-90, 90)) * zoom, y + 20 * zoom
+                self.particles.burst(place, WATER, 3, 300 * zoom, 7 * zoom, 0.5)
+            if random.random() < 3.2 * dt:
+                side = random.choice((-1, 1)) * random.uniform(12, 20)
+                self.fish.append([side, z + random.uniform(90, 190), 0.0])
+        for fish in self.fish:
+            fish[2] += dt / FISH_LEAP
+        self.fish = [fish for fish in self.fish if fish[2] < 1]
+        self.skimming = low
+        self.wake = [place for place in self.wake if place[1] > self.view.z + 12]
+
+    def _place_wake(self) -> None:
+        here = self.stork.position
+        for index, (x, z) in enumerate(self.wake):
+            age = min((here - z) / 90, 1.0)
+            side = (1 if index % 2 else -1) * (9 + 22 * age)
+            self.view.add_sprite(self.foam, x + side, 2, z, 16, 6 + 7 * age)
+
+    def _place_fish(self) -> None:
+        """They leap out of the river, next to the bird"""
+        for side, z, age in self.fish:
+            x = self.stork.course.x(z) + side
+            y = 1 + 4 * 30 * age * (1 - age)
+            sprite = self.fishes[min(int(age * len(self.fishes)), 4)]
+            self.view.add_sprite(sprite, x, y, z, 30)
+            if age < 0.15 or age > 0.85:
+                self.view.add_sprite(self.foam, x, 2, z, 30, 14)
 
     def _create_mote(self, depth: float) -> List[float]:
         """Pollen in the air: x and y relative to the bird, distance ahead, size"""
@@ -308,6 +402,9 @@ class BirdScene(WorldScene):
             if event == FRIEND:
                 play_sound("whoosh")
                 burst((x, y), FEATHERS + GOLD, 34, 560 * zoom, 9 * zoom, 0.9)
+        elif event == SWOOPED:
+            play_sound("whoosh")
+            burst((x, y), WATER, 26, 460 * zoom, 8 * zoom, 0.8)
         elif event == THERMAL:
             play_sound("magic")
             burst((x, y), GOLD, 26, 420 * zoom, 8 * zoom, 0.9)
@@ -334,6 +431,8 @@ class BirdScene(WorldScene):
         self._place_targets()
         self._place_friends()
         self._place_motes()
+        self._place_wake()
+        self._place_fish()
         self._place_nest()
         if not stork.home:
             view.add(CAMERA_BACK, self._draw_bird)
@@ -488,13 +587,16 @@ class BirdScene(WorldScene):
         if stork.landing < 0.5:
             ground = self.view.project(self.bird_place[0], 0, stork.position)
             image = self.shadow
+            fold = round(4 * min(stork.diving, 1.0))
+            image = fold_wings(image, fold) if fold else image
             self.screen.blit(image, image.get_rect(center=ground[:2]))
         level = round((self.wings + 1) / 2 * (WING_LEVELS - 1))
         level = min(max(level, 0), WING_LEVELS - 1)
         bend = 1 if abs(self.wing_speed) < 1.6 else (0 if self.wing_speed > 0 else 2)
         image = self.poses[level, min(bend, BENDS - 1)]
         angle = round(MAX_BANK * stork.bank / 4) * 4
-        image = rotate(image, -angle)
+        fold = round(4 * min(stork.diving, 1.0))
+        image = rotate(fold_wings(image, fold) if fold else image, -angle)
         self.screen.blit(image, image.get_rect(center=(x, y)))
 
     def draw_hud(self) -> None:
@@ -520,7 +622,9 @@ class BirdScene(WorldScene):
         self.flapping = stork.height < height + margin and stork.landing == 0
         steering = min(max(x / MAX_X, -1.0), 1.0)
         body.side = 0.8 * steering
-        if self.flapping:
+        if target and target.height < 0:
+            body.hands = DOWN
+        elif self.flapping:
             body.flap(self.time)
         else:
             body.fly(0.8 * steering)

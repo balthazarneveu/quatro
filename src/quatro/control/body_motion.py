@@ -37,6 +37,7 @@ CROUCH_START, CROUCH_END = 0.2, 0.75
 BEND_START, BEND_END = 0.25, 0.55  # The head comes down toward the shoulders
 ARMS_DOWN_START, ARMS_DOWN_END = 0.8, 1.05  # Height of the hands
 DIVE_RISE, DIVE_FALL = 0.18, 0.28  # seconds
+LONG_CROUCH = 5.0  # seconds: it was not a crouch, the player has moved back
 BASELINE_POSES = 40  # Usual height of the shoulders: median of the last ones
 MAX_POSE_INTERVAL = 0.3  # seconds
 FULL_BANK = 30.0  # degrees, of the line between the hands
@@ -83,7 +84,7 @@ class BodyMotion:
         self.energies = [0.0, 0.0]
         self.crouch = 0.0
         self.spread = self.bank = self.movement = 0.0
-        self.dive = self._bend = 0.0
+        self.dive = self._bend = self._low_time = 0.0
         self._heads = deque(maxlen=BASELINE_POSES)  # Usual height above the shoulders
         self.flapped = self.jumped = False
         self.height = 0.0  # Of the shoulders above their usual height
@@ -235,6 +236,8 @@ class BodyMotion:
         self._see_lean()
         self._see_height(center.y)
         self._see_bend(keypoints[0], center.y)
+        low = max(self._target_crouch, self._bend) > 0.5
+        self._low_time = self._low_time + interval if low else 0.0
         self._see_hands(keypoints, center, interval)
         self._see_wings()
         self._see_movement(keypoints, interval)
@@ -316,7 +319,10 @@ class BodyMotion:
         self._target_lean = steering_from_lean(lean, neutral)
 
     def _see_height(self, y: float) -> None:
-        self._baseline.append(y)
+        # Staying down for a while is not the usual height
+        low = self._target_crouch > 0.5 and self._low_time < LONG_CROUCH
+        if not low or not self._baseline:
+            self._baseline.append(y)
         usual = sorted(self._baseline)[len(self._baseline) // 2]
         self.height = (usual - y) / self._unit
         ratio = (-self.height - CROUCH_START) / (CROUCH_END - CROUCH_START)
@@ -331,7 +337,9 @@ class BodyMotion:
         if nose[2] < MIN_CONFIDENCE:
             return
         head = (height - nose[1]) / self._unit
-        self._heads.append(head)
+        low = self._bend > 0.5 and self._low_time < LONG_CROUCH
+        if not low or not self._heads:
+            self._heads.append(head)
         usual = sorted(self._heads)[len(self._heads) // 2]
         ratio = (usual - head - BEND_START) / (BEND_END - BEND_START)
         self._bend = min(max(ratio, 0.0), 1.0)

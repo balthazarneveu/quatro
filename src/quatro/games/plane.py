@@ -11,8 +11,10 @@ import pygame
 from quatro.control.camera.fake import FakeBody
 from quatro.games.plane_world import (
     CRUISE_Y,
+    DIVE,
     GIANT,
     LANDED,
+    LOW_Y,
     MAX_X,
     RING,
     RING_RADIUS,
@@ -36,6 +38,7 @@ from quatro.graphics.animation.plane_land import (
 )
 from quatro.graphics.animation.plane_sprites import RAINBOW
 from quatro.graphics.flight_view import Billboard, FlightView, fog_amount
+from quatro.graphics.pictograms import DIVE as DIVE_HINT
 from quatro.graphics.pictograms import PLANE
 from quatro.graphics.sparkles import Sparkles
 from quatro.sound.sound import play_sound
@@ -45,9 +48,11 @@ CAMERA_BACK, CAMERA_UP = 90.0, 56.0  # From the camera to the plane
 HORIZON = 0.335  # Relative to the height of the screen
 BANK_STEP, BANK_STEPS = 4, 9  # degrees: one image for each step
 CAMERA_ROLL, CAMERA_YAW = 0.12, 0.07  # radians
+LOW = 45.0  # Under this height, the plane raises dust or water
 PUFF_INTERVAL = 1 / 26  # seconds
 MILL_FRAMES = 4
 GIANT_RADIUS = 72.0
+WIND_LINES = 22
 SMOKE = (255, 255, 255)
 GOLD = [(255, 236, 130), (255, 206, 60), (255, 255, 255)]
 MELODY = tuple(f"chime_{index}" for index in range(5))
@@ -159,6 +164,10 @@ class PlaneScene(WorldScene):
         self.notes = 0
         self.looping = 0.0  # Remaining time
         self.heading, self.mood = 0.0, DAY
+        self.altitude = self.flight.y  # Of the camera: a bit late
+        self.wake: List[tuple] = []  # x, z: spray raised by the plane
+        self.was_diving = False
+        self.wind = [random.random() for _ in range(WIND_LINES)]
         self.move_camera()
 
     def _load_planes(self) -> None:
@@ -233,8 +242,15 @@ class PlaneScene(WorldScene):
     def play(self, dt: float, playing: bool) -> None:
         motion, flight = self.motion, self.flight
         steering = motion.bank + 0.35 * motion.side + 0.15 * motion.lean
-        for event, item in flight.update(dt, steering, motion.spread, playing):
+        for event, item in flight.update(
+            dt, steering, motion.spread, playing, motion.dive
+        ):
             self._react(event, item)
+        limit = 0.3 if self.was_diving else 0.6
+        diving = flight.diving > limit
+        if diving and not self.was_diving:
+            play_sound("whoosh")
+        self.was_diving = diving
         self.looping = max(0.0, self.looping - dt)
         self.move_camera(dt)
         self._forget_scenery()
@@ -242,10 +258,20 @@ class PlaneScene(WorldScene):
         self._move_friends(dt)
         self._launch_fireworks(dt)
         self.sparkles.update(dt)
-        if playing and flight.lift < 0.45 and flight.landing == 0:
-            self.show_hint(PLANE, 0.4)
+        if playing and flight.landing == 0:
+            self._help()
         if flight.landed and playing:
             self.win(3 if flight.passed >= 0.5 * flight.total else 2)
+
+    def _help(self) -> None:
+        flight = self.flight
+        ring = flight.rings[0] if flight.rings else None
+        ahead = ring.position - flight.position if ring else 0.0
+        if ring and ring.low and ahead < 2.6 * SPEED:
+            if ahead > 0.6 * SPEED and flight.diving < 0.4:
+                self.show_hint(DIVE_HINT, 0.3)
+        elif flight.lift < 0.45:  # Or the arms have been down for a while
+            self.show_hint(PLANE, 0.4)
 
     def move_camera(self, dt: float = 0.0) -> None:
         flight, view = self.flight, self.view
@@ -253,9 +279,17 @@ class PlaneScene(WorldScene):
         self.heading += 0.05 * bank * dt
         yaw = CAMERA_YAW * bank
         x = 0.58 * flight.x - 0.5 * CAMERA_BACK * math.sin(yaw)
-        y = flight.y + CAMERA_UP + 0.5 * flight.sink
+        target = flight.y
+        if flight.landing == 0:
+            self.altitude += (target - self.altitude) * min(1.0, dt / 0.25)
+        else:
+            self.altitude += (target - self.altitude) * max(
+                min(1.0, dt / 0.25), flight.landing
+            )
+        y = self.altitude + CAMERA_UP
         bump = 0.6 * math.sin(1.1 * self.time)
-        view.horizon = HORIZON * self.height
+        # Looks at the ground during a dive
+        view.horizon = (HORIZON + 0.085 * flight.pitch) * self.height
         z = flight.position - CAMERA_BACK
         view.look(x, y + bump, z, yaw, -CAMERA_ROLL * bank)
         view.heading = yaw + self.heading
@@ -321,12 +355,20 @@ class PlaneScene(WorldScene):
             for friend in self.friends:
                 fx, fy, ahead, _ = friend.place(self.time)
                 if friend.age > 0:
-                    place = fx, CRUISE_Y + fy, z + ahead - 11
+                    place = fx, self._friends_y + fy, z + ahead - 11
                     friend.trail.append(place)
+            if flight.y < CRUISE_Y - DIVE + LOW and flight.landing == 0:
+                self.wake.append((x, z - 6))
         limit = self.view.z + 12
+        self.wake = [puff for puff in self.wake if puff[1] > limit]
         self.trail = [puff for puff in self.trail if puff[2] > limit]
         for friend in self.friends:
             friend.trail = [puff for puff in friend.trail if puff[2] > limit]
+
+    @property
+    def _friends_y(self) -> float:
+        """They dive too"""
+        return CRUISE_Y - 0.9 * self.flight.sink * (1 - self.flight.landing)
 
     def _move_friends(self, dt: float) -> None:
         for friend in self.friends:
@@ -354,7 +396,7 @@ class PlaneScene(WorldScene):
         self._place_scenery()
         for ring in flight.rings:
             if ring.position - flight.position < 1400:
-                place = ring.x, CRUISE_Y, ring.position
+                place = ring.x, ring.y, ring.position
                 if ring.giant:
                     depth = view.depth(ring.x, ring.position)
                     view.add(depth, self._draw_giant_ring, view.project(*place))
@@ -363,7 +405,7 @@ class PlaneScene(WorldScene):
                 view.add_sprite(self.rings[ring.color], *place, 78, pulse)
         for star in flight.stars:
             if star.position - flight.position < 900:
-                y = CRUISE_Y + 1.5 * math.sin(4 * self.time + star.position)
+                y = star.y + 1.5 * math.sin(4 * self.time + star.position)
                 view.add_sprite(self.star, star.x, y, star.position)
         self._place_smoke()
         self._place_friends()
@@ -373,7 +415,26 @@ class PlaneScene(WorldScene):
         for firework in self.fireworks:
             firework.draw(self.screen)
         view.draw_items()
+        self._draw_wind()
         self.sparkles.draw(self.screen)
+
+    def _draw_wind(self) -> None:
+        """Lines of speed during a dive"""
+        power = min(1.0, max(0.0, -2.2 * self.flight.pitch - 0.1))
+        power = max(power, 0.55 * self.flight.diving)
+        if power < 0.1:
+            return
+        center = pygame.Vector2(self.width / 2, 0.45 * self.height)
+        for index, phase in enumerate(self.wind):
+            ratio = (phase + 1.7 * self.time) % 1.0
+            angle = 360 * index / len(self.wind) + 40 * phase
+            direction = pygame.Vector2(1, 0).rotate(angle)
+            direction.y *= 1.5
+            start = (0.3 + 0.5 * ratio) * self.width
+            length = (0.05 + 0.16 * ratio) * self.width * power
+            ends = center + start * direction, center + (start + length) * direction
+            width = max(1, round(4 * ratio * power * self.zoom))
+            pygame.draw.line(self.screen, (255, 255, 255), *ends, width)
 
     def _draw_giant_ring(self, place) -> None:
         """Drawn directly, as it would be a huge picture"""
@@ -428,6 +489,11 @@ class PlaneScene(WorldScene):
 
     def _place_smoke(self) -> None:
         here = self.flight.position
+        for index, (x, z) in enumerate(self.wake):  # Close to the ground
+            age = min((here - z) / SPEED, 1.0)
+            side = (1 if index % 2 else -1) * (8 + 26 * age)
+            place = x + side, 4 + 12 * age * (1 - age), z
+            self._add_puff(SMOKE, *place, 7 + 12 * age)
         for x, y, z, count in self.trail:
             age = min((here - z) / SPEED, 1.0)
             size = 4.0 + 8 * age
@@ -447,7 +513,7 @@ class PlaneScene(WorldScene):
             image = self.others[friend.index][
                 0 if abs(bank) < 8 else 1 if bank > 0 else 2
             ]
-            y += CRUISE_Y
+            y += self._friends_y
             view.add_sprite(image, x, y, flight.position + ahead)
             for px, py, pz in friend.trail:
                 age = (flight.position + ahead - pz) / SPEED
@@ -457,7 +523,7 @@ class PlaneScene(WorldScene):
     def _draw_plane(self) -> None:
         flight, zoom = self.flight, self.zoom
         x, y, scale = self.view.project(*self.plane_place)
-        if flight.y < 70:  # Shadow on the ground
+        if flight.y < 80:  # Shadow on the ground
             ground = self.view.project(flight.x, 0, flight.position)
             size = 1 - flight.y / 100
             shadow = pygame.Surface((250 * zoom, 60 * zoom), pygame.SRCALPHA)
@@ -479,5 +545,7 @@ class PlaneScene(WorldScene):
             for item in (*flight.stars, *flight.rings)
             if 30 < item.position - flight.position < 420
         ]
-        target = min(ahead, key=lambda item: item.position).x if ahead else 0.0
+        first = min(ahead, key=lambda item: item.position) if ahead else None
+        target = first.x if first else 0.0
         body.fly(min(max(1.1 * target / MAX_X, -1.0), 1.0))
+        body.crouch = 0.9 if first and first.y < 0.5 * (LOW_Y + CRUISE_Y) else 0.0

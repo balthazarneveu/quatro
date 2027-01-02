@@ -12,9 +12,11 @@ from quatro.games.bird_world import (
     FRIEND,
     HOME,
     LATE,
-    LOW_Y,
     MAX_X,
     NEST_Y,
+    SKIM,
+    SPEED,
+    SWOOPED,
     THERMAL,
     Stork,
 )
@@ -34,7 +36,7 @@ def fly(stork, duration, period=0.0, **gestures):
         flapped = period > 0 and frame % round(period / DT) == 0
         gestures.setdefault("steering", 0.0)
         new = stork.update(DT, flapped=flapped, **gestures)
-        assert stork.y >= LOW_Y - 0.1
+        assert stork.y >= Stork.to_y(SKIM) - 0.1
         events += [name for name, _ in new]
     return events
 
@@ -60,6 +62,23 @@ def test_flapping_raises_the_bird():
     assert 0.4 < stork.height < 0.95
     fly(stork, 15, spread=0.0)
     assert stork.height < 0.1
+
+
+def test_dive_then_swoop():
+    stork = Stork(60)
+    stork.thermals = []
+    stork.height = 0.8
+    start = stork.position
+    fly(stork, 2.5, dive=1.0)
+    assert stork.height < -0.15 and stork.position - start > 2.6 * SPEED
+    events = fly(stork, 1.6)
+    assert SWOOPED in events and stork.height > 0.15
+
+
+def test_flapping_is_not_a_dive():
+    stork = Stork(60)
+    fly(stork, 6, period=0.8, dive=0.6)
+    assert stork.height > 0.8
 
 
 def test_steering():
